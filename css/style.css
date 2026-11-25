@@ -482,7 +482,12 @@ textarea { background: var(--surface-2); border: 1px solid var(--line); border-r
 .opts .set-block { margin-bottom: 20px; }
 .chip .tick { display: none; margin-right: 5px; font-weight: 700; }
 .chip[aria-pressed="true"] .tick { display: inline; }
-.opt-summary { text-align: center; margin: 4px 0 16px; line-height: 1.5; }
+.opts { text-align: center; }
+.opts-back { display: block; margin: 0 0 4px; }
+.opt-kicker { margin: 0; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.opts-title { margin: 2px 0 22px; font-size: 1.4rem; text-transform: none; letter-spacing: normal; color: var(--ink); }
+.opts .chips { justify-content: center; }
+.opts .set-block .muted { text-align: center; }
 .opts .actions .btn.big { min-width: 220px; }
 h3.sub { font-size: .9rem; font-weight: 600; color: var(--ink); margin: 0 0 8px; }
 .kanji-block, .prog-sec + .prog-sec { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }

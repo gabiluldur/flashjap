@@ -468,16 +468,18 @@
   // concentration), ensuite chaque touche ajoute ou retire une leçon (coche ✓ quand elle est choisie). Les compteurs sont
   // ceux de la piste affichée : une leçon à « 0 » en Cartes peut avoir des kanji à revoir, et inversement.
   function catChips(track, list) {
-    if (!list.some((e) => e.key !== '')) return '';
+    // Jamais de disparition silencieuse : sans aucune leçon dans les cartes, on le dit au lieu de cacher la rubrique.
+    if (!list.some((e) => e.key !== '')) {
+      return `<div class="set-block"><h3 class="sub">Leçons à réviser</h3>
+        <p class="muted small" style="margin:0">Aucune de vos cartes n'a de leçon. Le pack de base (accueil → Packs de démarrage) les range par leçon Genki.</p></div>`;
+    }
     const pool = store.getPool(track);
     const tick = '<span class="tick" aria-hidden="true">✓</span>';
     const chips = list.map((e) => `<button class="chip" data-action="cat-toggle" data-key="${esc(e.key)}" aria-pressed="${!!pool && pool.includes(e.key)}"
       title="${esc(`${plural(e.total, 'carte', 'cartes')} · ${e.due} à réviser · ${e.fresh} nouvelles`)}">${tick}${esc(e.key || 'Sans catégorie')}${e.due ? ` <b class="badge-due">${e.due}</b>` : ''}</button>`).join('');
-    const chosen = pool ? pool.filter((k) => list.some((e) => e.key === k)).length : 0;
     return `<div class="set-block">
       <h3 class="sub">Leçons à réviser</h3>
       <div class="chips"><button class="chip" data-action="cat-all" aria-pressed="${!pool}">${tick}Toutes</button>${chips}</div>
-      <p class="muted small" style="margin:0">${pool ? `${plural(chosen, 'leçon choisie', 'leçons choisies')}. Touchez-la encore pour la retirer.` : 'Touchez une leçon pour ne réviser qu\'elle, puis ajoutez-en d\'autres si vous voulez.'}</p>
     </div>`;
   }
 
@@ -492,18 +494,12 @@
     if (pool && !pool.some((k) => list.some((e) => e.key === k))) { store.setPool(track, null); persist(); }
     const q = buildQueue(track, true);
     const newN = store.newPerSession(track);
-    const rest = q.dueTotal - q.dueN;
-    const summary = q.items.length
-      ? `<b>${plural(q.items.length, 'carte', 'cartes')}</b> dans le premier bloc (${q.dueN} à réviser · ${plural(q.newN, 'nouvelle', 'nouvelles')})${rest > 0
-        ? `<br>${plural(rest, 'autre carte à réviser', 'autres cartes à réviser')} dans les blocs suivants, ${BLOCK} cartes au plus par bloc.` : ''}`
-      : 'Rien à réviser dans cette sélection pour le moment.';
 
     $('#app').innerHTML = `
       <section class="panel opts">
-        <div class="words-head">
-          <button class="btn ghost" data-action="home">← Accueil</button>
-          <h2 style="margin:0">${track === 'kanji' ? 'Réviser les kanji' : 'Réviser les cartes'}</h2>
-        </div>
+        <button class="btn ghost opts-back" data-action="home">← Accueil</button>
+        <p class="opt-kicker">${track === 'kanji' ? 'Kanji' : 'Cartes'}</p>
+        <h2 class="opts-title">Personnalise ta session !</h2>
         ${catChips(track, list)}
         ${track === 'main' ? `<div class="set-block">
           <h3 class="sub">Sens des cartes</h3>
@@ -517,9 +513,7 @@
           <div class="segment" role="group" aria-label="Nouvelles cartes">
             ${NEW_CHOICES.map((n) => `<button data-action="opt-new" data-val="${n}" aria-pressed="${newN === n}">${n || 'Aucune'}</button>`).join('')}
           </div>
-          <p class="muted small" style="margin:8px 0 0">Elles s'ajoutent au premier bloc seulement.</p>
         </div>
-        <p class="opt-summary">${summary}</p>
         <div class="actions" style="justify-content:center">
           <button class="btn primary big" data-action="opts-go" ${q.items.length ? '' : 'disabled'}>${q.items.length ? 'Commencer' : 'Rien à réviser'}</button>
         </div>
