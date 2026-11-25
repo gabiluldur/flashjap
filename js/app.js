@@ -444,12 +444,12 @@
       btn = `<button class="btn primary col-btn" data-action="opts" data-track="${track}">Réviser</button>`;
       sub = `<b>${fmtN(counts.due)}</b> à réviser`;
     }
-    return `<div class="col"><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
+    return `<div class="col"><i class="col-ico ico-${track === 'kanji' ? 'kanji' : 'cards'}" aria-hidden="true"></i><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
   }
 
   // Colonne Conjugaison (en version BETA) : bouton, nombre de questions, et l'icône ⓘ qui ouvre la fiche
   function conjCol() {
-    return `<div class="col"><h3 class="col-title">Conjugaison</h3>
+    return `<div class="col"><i class="col-ico ico-conj" aria-hidden="true"></i><h3 class="col-title">Conjugaison</h3>
       <button class="btn primary col-btn" data-action="conj-start">Conjuguer</button>
       <p class="col-sub">15 questions<br><span class="beta">BETA</span> <button class="info-link" data-action="conj-fiche" aria-label="Fiche de conjugaison" title="Fiche de conjugaison">${INFO_SVG}</button></p></div>`;
   }
@@ -551,7 +551,7 @@
     // base. Un clic sur Cartes ou Kanji ouvre l'écran d'options de cette révision (leçons, nouvelles cartes, sens).
     const empty = !c.total;
     const cardsCol = empty
-      ? '<div class="col"><h3 class="col-title">Cartes</h3><button class="btn primary col-btn" data-action="starter-vocab">Importer le pack de base</button><p class="col-sub">1000 mots<br>de base</p></div>'
+      ? '<div class="col"><i class="col-ico ico-cards" aria-hidden="true"></i><h3 class="col-title">Cartes</h3><button class="btn primary col-btn" data-action="starter-vocab">Importer le pack de base</button><p class="col-sub">1000 mots<br>de base</p></div>'
       : revCol('main', 'Cartes', c);
     const review = `<section class="panel review"><img class="xmas-hat" src="assets/xmas/hat.svg" alt="" aria-hidden="true">
           <div class="review-head">

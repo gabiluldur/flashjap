@@ -10,6 +10,7 @@ const SHELL = [
   'icons/icon-192.png', 'icons/icon-512.png',
   'assets/xmas/candy.svg', 'assets/xmas/bauble.svg', 'assets/xmas/mistletoe.svg', 'assets/xmas/snowflake.svg',
   'assets/xmas/snowman.svg', 'assets/xmas/hat.svg',
+  'assets/icons/cartes.svg', 'assets/icons/kanji.svg', 'assets/icons/sumo.svg',
 ];
 
 self.addEventListener('install', (event) => {
