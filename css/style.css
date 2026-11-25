@@ -162,9 +162,6 @@ h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: 
 .start .btn.primary { width: 100%; }
 .start-sub { text-align: center; margin: 10px 0 0; font-size: .92rem; color: var(--muted); }
 
-.options { display: grid; gap: 12px; }
-.opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.opt-row > label, .opt-row > span { font-size: .95rem; }
 
 .segment { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; }
 .segment button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: .9rem; color: var(--muted); }
@@ -479,19 +476,18 @@ textarea { background: var(--surface-2); border: 1px solid var(--line); border-r
 /* ---------- Accueil : bulle "Réviser", réglages repliables, "Ma progression" ---------- */
 .review-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .review-head h2 { margin: 0; }
-.gear { position: relative; width: 36px; height: 36px; border: 0; background: transparent; color: var(--muted); border-radius: 50%; display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s; }
-.gear:hover, .gear[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
-.gear svg { width: 20px; height: 20px; }
-.gear[aria-expanded="true"] svg { transform: rotate(45deg); transition: transform .25s; }
-.gear.on::after { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--xp); border: 2px solid var(--surface); }
-.settings { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
 .set-block { margin-bottom: 14px; }
 .set-block .chips { margin-bottom: 10px; }
+/* Écran d'options d'une révision */
+.opts .set-block { margin-bottom: 20px; }
+.chip .tick { display: none; margin-right: 5px; font-weight: 700; }
+.chip[aria-pressed="true"] .tick { display: inline; }
+.opt-summary { text-align: center; margin: 4px 0 16px; line-height: 1.5; }
+.opts .actions .btn.big { min-width: 220px; }
 h3.sub { font-size: .9rem; font-weight: 600; color: var(--ink); margin: 0 0 8px; }
 .kanji-block, .prog-sec + .prog-sec { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
 .kanji-block .muted.small { margin: 0 0 4px; }
 .prog-sec .stack { margin-top: 0; }
-.filter-note { text-align: center; font-size: .86rem; color: var(--muted); margin: 10px 0 0; line-height: 1.8; }
 .linkish { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 2px 4px; font: inherit; border-radius: 6px; }
 .linkish:hover { background: var(--surface-2); }
 #feedbackBox summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
@@ -597,7 +593,8 @@ h3.sub { font-size: .9rem; font-weight: 600; color: var(--ink); margin: 0 0 8px;
 }
 
 /* ---------- Interrupteur mode sombre ---------- */
-.theme-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 26px 0 0; font-size: 1rem; user-select: none; }
+.theme-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 26px 0 0; font-size: 1rem; user-select: none; }
+.theme-gap { width: 18px; }
 .switch { position: relative; width: 46px; height: 26px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; padding: 0; transition: background .2s, border-color .2s; }
 .switch i { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); opacity: .8; transition: transform .2s; }
 .switch[aria-checked="true"] { background: var(--accent); border-color: transparent; }

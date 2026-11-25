@@ -150,26 +150,39 @@
   }
 
   // ---------- Files de révision ----------
+  // Une session se déroule par blocs de BLOCK cartes au plus (nouvelles cartes comprises), enchaînés à volonté.
+  // Seul le premier bloc reçoit des nouvelles cartes : les suivants ne contiennent que des révisions.
+  const BLOCK = 30;
+
   // track : 'main' (recto/verso, sens au choix) ou 'kanji' (japonais d'abord, progression indépendante)
-  function buildQueue(track) {
-    const { cards, settings } = store.state;
+  // first : premier bloc de la série (avec ses nouvelles cartes) ou bloc suivant (révisions seulement)
+  function buildQueue(track, first = true) {
+    const { cards } = store.state;
     const now = Date.now();
     const P = (c) => store.progress(c, track);
-    const pool = cards.filter((c) => store.isActive(c) && store.inPool(c) && (track === 'main' || kanji.view(c)));
+    const pool = cards.filter((c) => store.isActive(c) && store.inPool(c, track) && (track === 'main' || kanji.view(c)));
 
     const due = pool.filter((c) => P(c).stage >= 1 && P(c).stage < srs.VALIDATED && P(c).due <= now).sort((a, b) => P(a).due - P(b).due);
     const fresh = pool.filter((c) => P(c).stage === 0);
     // Priorité : ★ (partout) ou, en Kanji Only, "je savais le mot mais pas le kanji" (c.kprio)
     const isPrio = (c) => !!(c.prio || (track === 'kanji' && c.kprio));
-    const prioFresh = fresh.filter(isPrio); // les nouvelles cartes prioritaires ignorent la limite
-    let normal = fresh.filter((c) => !isPrio(c));
-    if (settings.shuffle) normal = shuffle(normal);
-    if (settings.newPerSession >= 0) normal = normal.slice(0, settings.newPerSession);
 
-    let queue = [...due, ...prioFresh, ...normal];
-    if (settings.shuffle) queue = shuffle(queue);
+    // Nouvelles cartes (premier bloc seulement) : les ★ d'abord, puis le nombre choisi, tirées au hasard
+    let news = [];
+    if (first) {
+      const normal = shuffle(fresh.filter((c) => !isPrio(c))).slice(0, store.newPerSession(track));
+      news = [...fresh.filter(isPrio), ...normal].slice(0, BLOCK);
+    }
+    // Le reste du bloc : les révisions, ★ d'abord puis les plus en retard
+    const dueBlock = [...due.filter(isPrio), ...due.filter((c) => !isPrio(c))].slice(0, BLOCK - news.length);
+
+    const queue = shuffle([...news, ...dueBlock]);
     queue.sort((a, b) => (isPrio(b) ? 1 : 0) - (isPrio(a) ? 1 : 0)); // prioritaires d'abord (tri stable)
-    return { items: queue.map((c) => ({ id: c.id, practice: false })), dueN: due.length, newN: queue.length - due.length };
+    return {
+      items: queue.map((c) => ({ id: c.id, practice: false })),
+      dueN: dueBlock.length, newN: news.length, // contenu de ce bloc
+      dueTotal: due.length, freshTotal: fresh.length, // tout ce qui attend dans la sélection
+    };
   }
 
   // ---------- Graphique de progression par jour ----------
@@ -353,9 +366,11 @@
 
   // Appelé quand des données arrivent d'un autre appareil : rafraîchit l'affichage sans toucher à une session en cours.
   function refresh() {
+    applySound();
     updateHeader();
     scheduleAchCheck(); // des données d'un autre appareil peuvent débloquer des succès
     if (view === 'home') renderHome();
+    else if (view === 'options') renderOptions(optTrack);
     else if (view === 'words') renderWordsList();
   }
 
@@ -409,39 +424,22 @@
   FJ.ui = { refresh, syncChanged, feedbackChanged, communityChanged, packsChanged: (...a) => packsChanged(...a), achChanged: () => achChanged(), openAch: () => renderAchievements(), toast };
 
   // ---------- Accueil ----------
-  function startBlock(track, counts, label) {
-    const now = Date.now();
-    const q = buildQueue(track);
-    if (!counts.total) {
-      return store.state.settings.catPool
-        ? '<div class="start"><button class="btn primary big" disabled>Aucune carte dans la sélection</button><p class="start-sub">Choisissez d\'autres leçons ci-dessous.</p></div>'
-        : '';
-    }
-    if (!q.items.length) {
-      const next = counts.nextDue ? `Prochaine carte ${srs.fmtDue(counts.nextDue, now)}.` : 'Tout est validé, bravo !';
-      return `<div class="start"><button class="btn primary big" disabled>Rien à réviser</button><p class="start-sub">${next}</p></div>`;
-    }
-    return `<div class="start"><button class="btn primary big" data-action="start" data-track="${track}">${label}</button>
-      <p class="start-sub">${plural(q.dueN, 'carte à réviser', 'cartes à réviser')} · ${plural(q.newN, 'nouvelle', 'nouvelles')}</p></div>`;
-  }
-
-  // Une colonne de la bulle « Réviser » : titre, un bouton, deux lignes de chiffres
+  // Une colonne de la bulle « Réviser » : titre, un bouton qui ouvre l'écran d'options, deux lignes de chiffres
+  // (les chiffres sont ceux de toute la collection : le choix des leçons se fait sur l'écran d'options).
   function revCol(track, title, counts) {
     const now = Date.now();
+    const fresh = Math.min(counts.fresh, store.newPerSession(track));
     let btn;
     let sub;
     if (!counts.total) {
       btn = '<button class="btn primary col-btn" disabled>Réviser</button>';
-      sub = track === 'kanji' ? 'Pack Kanji<br>non ajouté' : store.state.settings.catPool ? 'Aucune carte<br>dans la sélection' : '';
+      sub = track === 'kanji' ? 'Pack Kanji<br>non ajouté' : '';
+    } else if (!counts.due && !counts.fresh) {
+      btn = '<button class="btn primary col-btn" disabled>Rien à réviser</button>';
+      sub = counts.nextDue ? `Prochaine<br>${esc(srs.fmtDue(counts.nextDue, now))}` : 'Tout est validé,<br>bravo !';
     } else {
-      const q = buildQueue(track);
-      if (!q.items.length) {
-        btn = '<button class="btn primary col-btn" disabled>Rien à réviser</button>';
-        sub = counts.nextDue ? `Prochaine<br>${esc(srs.fmtDue(counts.nextDue, now))}` : 'Tout est validé,<br>bravo !';
-      } else {
-        btn = `<button class="btn primary col-btn" data-action="start" data-track="${track}">Réviser</button>`;
-        sub = `<b>${q.dueN}</b> à réviser<br>${plural(q.newN, 'nouvelle', 'nouvelles')}`;
-      }
+      btn = `<button class="btn primary col-btn" data-action="opts" data-track="${track}">Réviser</button>`;
+      sub = `<b>${fmtN(counts.due)}</b> à réviser<br>${plural(fresh, 'nouvelle', 'nouvelles')}`;
     }
     return `<div class="col"><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
   }
@@ -453,80 +451,80 @@
       <p class="col-sub">15 questions<br><span class="beta">BETA</span> <button class="info-link" data-action="conj-fiche" aria-label="Fiche de conjugaison" title="Fiche de conjugaison">${INFO_SVG}</button></p></div>`;
   }
 
-  // Enregistre la sélection ; vide ou complète = null ("Toutes").
+  // ---------- Écran d'options d'une révision ----------
+  // Chaque bulle (Cartes, Kanji) a son propre écran d'options et ses propres choix, retenus d'une fois sur l'autre :
+  // leçons à réviser, nouvelles cartes du premier bloc et, pour les Cartes seulement, le sens. La Conjugaison n'en a pas.
+  let optTrack = 'main';
+  const NEW_CHOICES = [0, 5, 10, 20, 30];
+
+  // Enregistre la sélection de leçons de la piste ; null = « Toutes ».
   function setPool(pool) {
-    const all = store.categoryList().map((e) => e.key);
-    if (pool && (!pool.length || all.every((k) => pool.includes(k)))) pool = null;
-    store.state.settings.catPool = pool;
+    store.setPool(optTrack, pool && pool.length ? pool : null);
     persist();
-    renderHome();
+    renderOptions(optTrack);
   }
-
-  // Le tiroir des réglages de révision (engrenage de la bulle "Réviser") est fermé par défaut : on cache le
-  // paramétrage pour alléger l'accueil. Il s'applique à la révision classique ET à Kanji Only.
-  let settingsOpen = false;
-
-  const GEAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
   // Leçons/catégories à réviser (le "pool") : par défaut toutes ; toucher une leçon depuis "Toutes" l'isole (mode
-  // concentration), ensuite chaque touche ajoute ou retire une leçon. Absent tant qu'aucune carte n'a de catégorie.
-  function catChips() {
-    const list = store.categoryList(Date.now());
+  // concentration), ensuite chaque touche ajoute ou retire une leçon (coche ✓ quand elle est choisie). Les compteurs sont
+  // ceux de la piste affichée : une leçon à « 0 » en Cartes peut avoir des kanji à revoir, et inversement.
+  function catChips(track, list) {
     if (!list.some((e) => e.key !== '')) return '';
-    const pool = store.state.settings.catPool;
+    const pool = store.getPool(track);
+    const tick = '<span class="tick" aria-hidden="true">✓</span>';
     const chips = list.map((e) => `<button class="chip" data-action="cat-toggle" data-key="${esc(e.key)}" aria-pressed="${!!pool && pool.includes(e.key)}"
-      title="${esc(`${plural(e.total, 'carte', 'cartes')} · ${e.due} à réviser · ${e.fresh} nouvelles`)}">${esc(e.key || 'Sans catégorie')}${e.due ? ` <b class="badge-due">${e.due}</b>` : ''}</button>`).join('');
+      title="${esc(`${plural(e.total, 'carte', 'cartes')} · ${e.due} à réviser · ${e.fresh} nouvelles`)}">${tick}${esc(e.key || 'Sans catégorie')}${e.due ? ` <b class="badge-due">${e.due}</b>` : ''}</button>`).join('');
+    const chosen = pool ? pool.filter((k) => list.some((e) => e.key === k)).length : 0;
     return `<div class="set-block">
       <h3 class="sub">Leçons à réviser</h3>
-      <div class="chips"><button class="chip" data-action="cat-all" aria-pressed="${!pool}">Toutes</button>${chips}</div>
-      <p class="muted small" style="margin:0">${pool ? `${plural(pool.length, 'leçon sélectionnée', 'leçons sélectionnées')} : les cartes sont tirées au hasard parmi elles.` : 'Touchez une leçon pour ne réviser qu\'elle, puis ajoutez-en d\'autres quand vous êtes prêt.'}</p>
+      <div class="chips"><button class="chip" data-action="cat-all" aria-pressed="${!pool}">${tick}Toutes</button>${chips}</div>
+      <p class="muted small" style="margin:0">${pool ? `${plural(chosen, 'leçon choisie', 'leçons choisies')}. Touchez-la encore pour la retirer.` : 'Touchez une leçon pour ne réviser qu\'elle, puis ajoutez-en d\'autres si vous voulez.'}</p>
     </div>`;
   }
 
-  // Rappel discret sous le bouton de révision quand une sélection de leçons est active (le tiroir étant fermé) :
-  // on sait toujours pourquoi la file est réduite, et les révisions dues hors sélection ne s'accumulent pas en silence.
-  function filterNote() {
-    const pool = store.state.settings.catPool;
-    if (!pool) return '';
-    const names = pool.map((k) => k || 'Sans catégorie');
-    const label = names.length <= 2 ? names.join(' · ') : `${names.slice(0, 2).join(' · ')} +${names.length - 2}`;
-    const outsideDue = store.categoryList(Date.now()).filter((e) => !pool.includes(e.key)).reduce((n, e) => n + e.due, 0);
-    return `<p class="filter-note"><button class="linkish" data-action="toggle-settings" title="Modifier la sélection">📚 ${esc(label)}</button>${outsideDue
-      ? `<br>⏳ ${plural(outsideDue, 'révision en attente', 'révisions en attente')} hors sélection · <button class="linkish" data-action="cat-add-due">Les inclure</button>`
-      : ''}</p>`;
-  }
+  function renderOptions(track, enter) {
+    optTrack = track;
+    setView('options');
+    const now = Date.now();
+    const list = store.categoryList(now, track);
+    const pool = store.getPool(track);
+    // Une sélection qui ne contient aucune leçon de cette piste (ex. choisie en Cartes, sans aucun kanji) ne montrerait
+    // aucune coche : on revient à « Toutes ».
+    if (pool && !pool.some((k) => list.some((e) => e.key === k))) { store.setPool(track, null); persist(); }
+    const q = buildQueue(track, true);
+    const newN = store.newPerSession(track);
+    const rest = q.dueTotal - q.dueN;
+    const summary = q.items.length
+      ? `<b>${plural(q.items.length, 'carte', 'cartes')}</b> dans le premier bloc (${q.dueN} à réviser · ${plural(q.newN, 'nouvelle', 'nouvelles')})${rest > 0
+        ? `<br>${plural(rest, 'autre carte à réviser', 'autres cartes à réviser')} dans les blocs suivants, ${BLOCK} cartes au plus par bloc.` : ''}`
+      : 'Rien à réviser dans cette sélection pour le moment.';
 
-  function optionsHtml() {
-    const s = store.state;
-    return `<div class="options">
-      <div class="opt-row"><span>Sens des cartes <small class="muted">(hors Kanji Only)</small></span>
-        <div class="segment" role="group" aria-label="Sens des cartes">
-          <button data-action="set-reverse" data-val="0" aria-pressed="${!s.settings.reverse}">Recto → Verso</button>
-          <button data-action="set-reverse" data-val="1" aria-pressed="${s.settings.reverse}">Verso → Recto</button>
+    $('#app').innerHTML = `
+      <section class="panel opts">
+        <div class="words-head">
+          <button class="btn ghost" data-action="home">← Accueil</button>
+          <h2 style="margin:0">${track === 'kanji' ? 'Réviser les kanji' : 'Réviser les cartes'}</h2>
         </div>
-      </div>
-      <div class="opt-row"><label for="optShuffle">Mélanger les cartes</label>
-        <span class="switch"><input type="checkbox" id="optShuffle" data-setting="shuffle" ${s.settings.shuffle ? 'checked' : ''}><i></i></span>
-      </div>
-      <div class="opt-row"><label for="optNew">Nouvelles cartes par session</label>
-        <select id="optNew" data-setting="newPerSession">
-          ${[[0, 'Aucune'], [5, '5'], [10, '10'], [20, '20'], [50, '50'], [-1, 'Toutes']]
-            .map(([v, l]) => `<option value="${v}" ${s.settings.newPerSession === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select>
-      </div>
-      <div class="opt-row"><label for="optSound">Sons</label>
-        <span class="switch"><input type="checkbox" id="optSound" data-setting="sound" ${s.settings.sound ? 'checked' : ''}><i></i></span>
-      </div>
-    </div>`;
-  }
-
-  function settingsPanel() {
-    return `<div class="settings">
-      <p class="muted small" style="margin:0 0 12px">Ces réglages s'appliquent à la révision classique et à Kanji Only.</p>
-      ${catChips()}
-      <h3 class="sub">Sessions</h3>
-      ${optionsHtml()}
-    </div>`;
+        ${catChips(track, list)}
+        ${track === 'main' ? `<div class="set-block">
+          <h3 class="sub">Sens des cartes</h3>
+          <div class="segment" role="group" aria-label="Sens des cartes">
+            <button data-action="set-reverse" data-val="0" aria-pressed="${!store.state.settings.reverse}">Recto → Verso</button>
+            <button data-action="set-reverse" data-val="1" aria-pressed="${store.state.settings.reverse}">Verso → Recto</button>
+          </div>
+        </div>` : ''}
+        <div class="set-block">
+          <h3 class="sub">Nouvelles cartes</h3>
+          <div class="segment" role="group" aria-label="Nouvelles cartes">
+            ${NEW_CHOICES.map((n) => `<button data-action="opt-new" data-val="${n}" aria-pressed="${newN === n}">${n || 'Aucune'}</button>`).join('')}
+          </div>
+          <p class="muted small" style="margin:8px 0 0">Elles s'ajoutent au premier bloc seulement.</p>
+        </div>
+        <p class="opt-summary">${summary}</p>
+        <div class="actions" style="justify-content:center">
+          <button class="btn primary big" data-action="opts-go" ${q.items.length ? '' : 'disabled'}>${q.items.length ? 'Commencer' : 'Rien à réviser'}</button>
+        </div>
+      </section>`;
+    if (enter) window.scrollTo(0, 0);
   }
 
   function stackBlock(c) {
@@ -549,31 +547,27 @@
     const now = Date.now();
     const c = store.counts(now, 'main');
     const k = store.counts(now, 'kanji');
-    const cp = store.counts(now, 'main', true); // cartes des seules catégories sélectionnées : pour les boutons de révision
-    const kp = store.counts(now, 'kanji', true);
     const todayReviews = (s.daily[store.dayKey()] || {}).reviews || 0;
 
     // Bulle principale : la révision, en trois colonnes (Cartes, Kanji, Conjugaison), pour tout le monde. La conjugaison est
     // intégrée à l'appli : elle est là dès le départ, sans rien importer. Sans carte, la colonne Cartes propose le pack de
-    // base. L'engrenage ouvre le tiroir des réglages (sélection de leçons + options de session).
+    // base. Un clic sur Cartes ou Kanji ouvre l'écran d'options de cette révision (leçons, nouvelles cartes, sens).
     const empty = !c.total;
     const cardsCol = empty
       ? '<div class="col"><h3 class="col-title">Cartes</h3><button class="btn primary col-btn" data-action="starter-vocab">Importer le pack de base</button><p class="col-sub">1000 mots<br>de base</p></div>'
-      : revCol('main', 'Cartes', cp);
+      : revCol('main', 'Cartes', c);
     const review = `<section class="panel review"><img class="xmas-hat" src="assets/xmas/hat.svg" alt="" aria-hidden="true">
           <div class="review-head">
             <h2>Réviser</h2>
-            ${empty ? '' : `<button class="gear${s.settings.catPool ? ' on' : ''}" data-action="toggle-settings" aria-expanded="${settingsOpen}" aria-label="Réglages de révision" title="Réglages de révision">${GEAR_SVG}</button>`}
           </div>
-          ${!empty && settingsOpen ? settingsPanel() : ''}
           <div class="cols">
             ${cardsCol}
-            ${revCol('kanji', 'Kanji', empty ? { total: 0 } : kp)}
+            ${revCol('kanji', 'Kanji', empty ? { total: 0 } : k)}
             ${conjCol()}
           </div>
           ${empty
             ? '<p class="start-sub">ou <button class="linkish" data-action="import-csv">importer votre CSV</button> · <button class="linkish" data-action="add-card">ajouter une carte</button></p>'
-            : filterNote()}
+            : ''}
         </section>`;
 
     const extras = [];
@@ -651,13 +645,16 @@
   // ---------- Session ----------
   const heatOf = (n) => (n >= 20 ? 4 : n >= 10 ? 3 : n >= 5 ? 2 : n >= 3 ? 1 : 0);
 
-  function startSession(track) {
+  // prev : la session (bloc) précédente de la même série, pour enchaîner le bloc suivant (sans nouvelles cartes).
+  // Une série = un lancement depuis l'écran d'options + tous les blocs enchaînés ensuite : elle compte pour UNE session
+  // (compteur et succès), et ses cartes se cumulent pour « Marathonien » / « Sans faute ».
+  function startSession(track, prev) {
     audio.playXmas(); // morceau de Noël, une seule fois par chargement, au premier lancement d'une session
-    const q = buildQueue(track);
+    const q = buildQueue(track, !prev);
     if (!q.items.length) return;
-    settingsOpen = false; // au retour de la session, le tiroir des réglages est refermé
     sess = {
       track,
+      run: prev ? { block: prev.run.block + 1, done: prev.run.done, ko: prev.run.ko } : { block: 1, done: 0, ko: 0 },
       queue: q.items,
       idx: 0,
       total: q.items.length,
@@ -675,7 +672,7 @@
       ok: 0,
       ko: 0,
       ms: 0,
-      counted: false,
+      counted: !!prev, // un bloc suivant ne compte pas une session de plus
       levelUps: [],
       cardStart: 0,
     };
@@ -1022,6 +1019,8 @@
       endStreak();
       sess.combo = 0;
       if (sess.dots.length) { gainXp(sess.dots.length); persist(); }
+      sess.run.done += sess.done.size; // cumul de la série (blocs enchaînés), pour les succès de fin de session
+      sess.run.ko += sess.ko;
     }
     const bonus = sess.dots.length;
     // Le décompte des points commence une fois la fanfare passée ; chaque point apparaît avec son "ding" et fait monter le compteur
@@ -1029,7 +1028,8 @@
     const tallyStep = bonus ? Math.min(220, 1500 / bonus) : 0;
     const done = sess.done.size;
     const rate = sess.ok + sess.ko ? Math.round((sess.ok / (sess.ok + sess.ko)) * 100) : 0;
-    const more = buildQueue(sess.track).items.length > 0;
+    const rest = buildQueue(sess.track, false); // bloc suivant : révisions seulement, jamais de nouvelles cartes
+    const more = rest.items.length > 0;
     const lastLevel = sess.levelUps[sess.levelUps.length - 1];
 
     // Étoiles selon la réussite (sans pression : une étoile minimum) + niveau atteint avec barre animée
@@ -1045,7 +1045,7 @@
           ${[1, 2, 3].map((n) => `<i class="${n <= stars ? 'on' : ''}" style="--d:${0.15 + n * 0.22}s">★</i>`).join('')}
         </div>
         <h1>${headline}</h1>
-        <p class="muted">${sess.track === 'kanji' ? 'Session Kanji · ' : ''}${plural(done, 'carte revue', 'cartes revues')}</p>
+        <p class="muted">${sess.track === 'kanji' ? 'Session Kanji · ' : ''}${sess.run.block > 1 ? `Bloc ${sess.run.block} · ` : ''}${plural(done, 'carte revue', 'cartes revues')}</p>
         ${lastLevel ? `<p class="lvl-up">Niveau ${lastLevel} atteint : ${esc(levels.titleOf(lastLevel))}</p>` : ''}
         <div class="lvl-block">
           <div class="lvl-line"><span>Niveau ${to.level} · ${esc(to.title)}</span><span>${fmtN(to.into)} / ${fmtN(to.need)} XP</span></div>
@@ -1062,8 +1062,10 @@
           <p class="muted small">Séries de combo : <b id="bonusXp">+0</b> XP bonus <span class="muted">(inclus ci-dessus)</span></p>
         </div>` : ''}
         <div class="actions" style="justify-content:center">
-          <button class="btn primary" data-action="home">Retour à l'accueil</button>
-          ${more ? `<button class="btn" data-action="start" data-track="${sess.track}">Nouvelle session</button>` : ''}
+          ${more
+            ? `<button class="btn primary" data-action="next-block">Bloc suivant · ${plural(rest.dueTotal, 'carte à réviser', 'cartes à réviser')}</button>
+               <button class="btn" data-action="home">Retour à l'accueil</button>`
+            : '<button class="btn primary" data-action="home">Retour à l\'accueil</button>'}
         </div>
       </section>`;
 
@@ -1084,8 +1086,8 @@
     }
     setTimeout(() => { const f = $('#sumFill'); if (f) f.style.width = to.pct + '%'; }, 80);
     // Succès de fin de session, une fois le décompte et la fanfare passés (sans rien superposer)
-    const doneN = sess.done.size;
-    const koN = sess.ko;
+    const doneN = sess.run.done;
+    const koN = sess.run.ko;
     setTimeout(() => FJ.ach.check(null, { done: doneN, sessKo: koN }), Math.round(TALLY_START + tallyStep * bonus + 900));
   }
 
@@ -1206,7 +1208,7 @@
     // créer rejoint la sélection en cours (sinon la carte n'apparaîtrait jamais dans les révisions).
     const s = store.state.settings;
     s.addCat = pick.cat;
-    if (pick.isNew && s.catPool) s.catPool = [...s.catPool, pick.cat];
+    if (pick.isNew) store.addCatToPools(pick.cat);
     persist();
     $('#addCatWrap').innerHTML = catPickerHtml('addCat', pick.cat);
     addedThisSession.unshift({ recto, verso, emoji });
@@ -1434,8 +1436,7 @@
     const pick = readCatPicker('wizCat');
     if (pick.error) return toast(pick.error);
     const cards = wiz.built.cards.map((c) => (pick.cat && !c.cat ? { ...c, cat: pick.cat } : c));
-    const s = store.state.settings;
-    if (pick.isNew && s.catPool) s.catPool = [...s.catPool, pick.cat];
+    if (pick.isNew) store.addCatToPools(pick.cat);
     const parts = await runImport(cards);
     toast(parts.join(' · '));
     wiz = null;
@@ -1567,8 +1568,7 @@
     const emoji = FJ.csv.clean($('#edEmoji').value);
     if (emoji) card.emoji = emoji; else delete card.emoji;
     if (pick.cat) card.cat = pick.cat; else delete card.cat;
-    const s = store.state.settings;
-    if (pick.isNew && s.catPool) s.catPool = [...s.catPool, pick.cat];
+    if (pick.isNew) store.addCatToPools(pick.cat);
     if (edit.kanjiMode === 'force') card.kanjiForce = true;
     else if (edit.kanjiMode === 'off') card.kanjiForce = false;
     else delete card.kanjiForce;
@@ -1923,7 +1923,7 @@
     try {
       store.importJson(await readText(file));
       if (FJ.sync) FJ.sync.replaceAll();
-      audio.enabled = store.state.settings.sound;
+      applySound();
       updateHeader();
       renderHome();
       toast('Sauvegarde restaurée.');
@@ -1934,7 +1934,10 @@
 
   // ---------- Événements ----------
   const actions = {
-    start: (el) => startSession((el && el.dataset.track) || 'main'),
+    opts: (el) => renderOptions((el && el.dataset.track) || 'main', true),
+    'opts-go': () => startSession(optTrack),
+    'next-block': () => sess && startSession(sess.track, sess),
+    'opt-new'(el) { store.setNewPerSession(optTrack, Number(el.dataset.val)); persist(); renderOptions(optTrack); },
     flip,
     ok: () => grade('ok'),
     'ok-kanji': () => grade('ok-kanji'),
@@ -1970,7 +1973,7 @@
     'w-restore': (el) => wordAction(el.dataset.id, (c) => { c.state = undefined; }, 'Carte restaurée'),
     'chart-metric'(el) { store.state.settings.chartMetric = el.dataset.val; persist(); refreshChart(); },
     'chart-range'(el) { store.state.settings.chartRange = Number(el.dataset.val); persist(); refreshChart(); },
-    'set-reverse'(el) { store.state.settings.reverse = el.dataset.val === '1'; persist(); renderHome(); },
+    'set-reverse'(el) { store.state.settings.reverse = el.dataset.val === '1'; persist(); renderOptions('main'); },
     'add-card'() { addedThisSession = []; renderAddCard(); },
     'wiz-open': () => wizSetSource(),
     'wiz-file': wizPickFile,
@@ -1987,16 +1990,11 @@
       document.querySelectorAll('[data-action="edit-kanji-mode"]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
       $('#edKanjiHint').textContent = ADD_KANJI_HINTS[edit.kanjiMode];
     },
-    'toggle-settings'() { settingsOpen = !settingsOpen; renderHome(); },
     'cat-all'() { setPool(null); },
     'cat-toggle'(el) {
       const key = el.dataset.key;
-      const pool = store.state.settings.catPool;
+      const pool = store.getPool(optTrack);
       setPool(!pool ? [key] : pool.includes(key) ? pool.filter((k) => k !== key) : [...pool, key]);
-    },
-    'cat-add-due'() {
-      const pool = store.state.settings.catPool || [];
-      setPool([...pool, ...store.categoryList().filter((e) => e.due && !pool.includes(e.key)).map((e) => e.key)]);
     },
     'starter-vocab': () => importStarter('Vocabulaire de base', 'starter/vocab-genki.csv'),
     'starter-kanji': () => importStarter('Kanji de base', 'starter/kanji-genki.csv'),
@@ -2053,13 +2051,7 @@
 
   document.addEventListener('change', (e) => {
     const el = e.target;
-    if (el.dataset.setting) {
-      const key = el.dataset.setting;
-      store.state.settings[key] = el.type === 'checkbox' ? el.checked : Number(el.value);
-      if (key === 'sound') audio.enabled = el.checked;
-      persist();
-      renderHome();
-    } else if (el.dataset.catpicker) { // sélecteur de catégorie : "Nouvelle catégorie…" fait apparaître le champ de saisie
+    if (el.dataset.catpicker) { // sélecteur de catégorie : "Nouvelle catégorie…" fait apparaître le champ de saisie
       const input = $('#' + el.dataset.catpicker);
       input.hidden = el.value !== '__new__';
       if (!input.hidden) input.focus();
@@ -2131,6 +2123,7 @@
       else if (e.key === 'Escape') conjQuit();
       return;
     }
+    if (view === 'options') { if (e.key === 'Escape') actions.home(); return; }
     if (view !== 'session' || !sess) return;
     if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return; // laisse le bouton focalisé réagir
     const k = e.key;
@@ -2180,6 +2173,25 @@
       syncThemeSwitch();
     });
     syncThemeSwitch();
+  }
+
+  // ---------- Sons ----------
+  // L'interrupteur 🔇/🔊 est en bas de l'accueil, à côté de celui du thème : réglage général de l'appli (synchronisé).
+  function applySound() {
+    audio.enabled = store.state.settings.sound;
+    const sw = $('#soundSwitch');
+    if (sw) sw.setAttribute('aria-checked', String(!!store.state.settings.sound));
+  }
+  function setupSound() {
+    const sw = $('#soundSwitch');
+    if (!sw) return;
+    sw.addEventListener('click', () => {
+      store.state.settings.sound = !store.state.settings.sound;
+      persist();
+      applySound();
+      if (store.state.settings.sound) audio.play('flip'); // un petit bruit pour confirmer
+    });
+    applySound();
   }
 
   // ---------- Conjugaison (QCM à 5 réponses) ----------
@@ -2559,13 +2571,14 @@
 
   // ---------- Démarrage ----------
   store.load();
-  audio.enabled = store.state.settings.sound;
+  applySound();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* facultatif */ }
   updateHeader();
   updateSyncBadge();
   renderHome();
   if (FJ.release) { const c = document.querySelector('.credits'); if (c) c.textContent += ' · v' + FJ.release.version; }
   setupTheme();
+  setupSound();
   scheduleAchCheck(1500); // rattrapage : les succès déjà mérités se débloquent à ce premier chargement
   showSnowman();
   if (FJ.fx) FJ.fx.snowfall(); // pluie de neige au lancement (une fois par chargement)

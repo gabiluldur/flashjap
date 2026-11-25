@@ -149,24 +149,57 @@
 
   // ---------- Catégories (une par carte, c.cat ; absente = "Sans catégorie", clé '') ----------
   // Liste triée (ordre naturel : "Genki L2" avant "Genki L10"), avec quelques compteurs pour l'affichage.
-  store.categoryList = function (now = Date.now()) {
+  // `track` : les compteurs sont ceux de la piste demandée ('main' = cartes, 'kanji' = Kanji Only, qui ne liste que les
+  // cartes ayant une version kanji). Sans ça, une leçon "0 à réviser" en Cartes pouvait pourtant avoir des kanji à revoir.
+  store.categoryList = function (now = Date.now(), track = 'main') {
     const m = new Map();
     for (const c of store.state.cards) {
       if (c.state === 'removed') continue;
+      if (track === 'kanji' && !FJ.kanji.view(c)) continue;
       const key = c.cat || '';
       let e = m.get(key);
       if (!e) m.set(key, (e = { key, total: 0, due: 0, fresh: 0 }));
       if (c.state) continue; // de côté / masterisée : la catégorie existe, mais ses cartes ne comptent pas
+      const p = store.progress(c, track);
       e.total++;
-      if (c.stage === 0) e.fresh++;
-      else if (c.stage < FJ.srs.VALIDATED && c.due <= now) e.due++;
+      if (p.stage === 0) e.fresh++;
+      else if (p.stage < FJ.srs.VALIDATED && p.due <= now) e.due++;
     }
     return [...m.values()].sort((a, b) => (a.key === '' ? 1 : b.key === '' ? -1 : a.key.localeCompare(b.key, 'fr', { numeric: true })));
   };
 
-  // La carte fait-elle partie de la sélection de catégories à réviser ? (null = toutes)
-  store.inPool = function (c) {
-    const pool = store.state.settings.catPool;
+  // Réglages de session propres à chaque piste. Cartes : settings.catPool / newPerSession (noms historiques, que les
+  // anciens appareils lisent toujours). Kanji : settings.kPool / kNew, absents tant que l'utilisateur n'y a pas touché :
+  // toutes les leçons pour kPool, le même nombre de nouvelles que les Cartes pour kNew (aucune migration à faire).
+  store.getPool = function (track) {
+    const s = store.state.settings;
+    return track === 'kanji' ? s.kPool || null : s.catPool;
+  };
+  store.setPool = function (track, pool) {
+    if (track === 'kanji') store.state.settings.kPool = pool;
+    else store.state.settings.catPool = pool;
+  };
+  // Une catégorie qu'on vient de créer rejoint les sélections en cours (sinon ses cartes n'apparaîtraient jamais).
+  store.addCatToPools = function (cat) {
+    for (const track of ['main', 'kanji']) {
+      const pool = store.getPool(track);
+      if (pool && !pool.includes(cat)) store.setPool(track, [...pool, cat]);
+    }
+  };
+  // Nouvelles cartes demandées pour le premier bloc : de 0 à 30 (les anciens choix « 50 » / « Toutes » valent 30).
+  store.newPerSession = function (track) {
+    const s = store.state.settings;
+    const v = track === 'kanji' && s.kNew !== undefined ? s.kNew : s.newPerSession;
+    return v < 0 || v > 30 ? 30 : v;
+  };
+  store.setNewPerSession = function (track, n) {
+    if (track === 'kanji') store.state.settings.kNew = n;
+    else store.state.settings.newPerSession = n;
+  };
+
+  // La carte fait-elle partie de la sélection de catégories à réviser de cette piste ? (null = toutes)
+  store.inPool = function (c, track = 'main') {
+    const pool = store.getPool(track);
     return !pool || pool.includes(c.cat || '');
   };
 
@@ -186,7 +219,7 @@
       if (c.state === 'aside') { out.aside++; continue; }
       if (c.state === 'removed') { out.removed++; continue; }
       if (track === 'kanji' && !FJ.kanji.view(c)) continue;
-      if (poolOnly && !store.inPool(c)) continue;
+      if (poolOnly && !store.inPool(c, track)) continue;
       if (c.state === 'mastered') { // masterisé : compte comme validé et connu, ne revient plus en révision
         out.total++;
         out.validated++;
