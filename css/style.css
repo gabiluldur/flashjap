@@ -696,6 +696,18 @@ body:not([data-view="home"]) .theme-row { display: none; }
 .ico-cards { --ico: url("../assets/icons/cartes.svg"); }
 .ico-kanji { --ico: url("../assets/icons/kanji.svg"); }
 .ico-conj { --ico: url("../assets/icons/sumo.svg"); }
+/* Petit effet : les pictogrammes flottent doucement (décalés d'une case à l'autre) et réagissent quand on passe dessus, ou qu'on touche la case */
+@keyframes ico-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes ico-wiggle { 0%, 100% { transform: rotate(0) scale(1); } 25% { transform: rotate(-10deg) scale(1.1); } 60% { transform: rotate(8deg) scale(1.1); } }
+@keyframes ico-brush { 0%, 100% { transform: rotate(0) translateX(0); } 30% { transform: rotate(-7deg) translateX(-3px) scale(1.06); } 70% { transform: rotate(7deg) translateX(3px) scale(1.06); } }
+@keyframes ico-stomp { 0% { transform: scale(1, 1); } 25% { transform: scale(1.14, .86) translateY(3px); } 55% { transform: scale(.94, 1.08) translateY(-9px); } 80% { transform: scale(1.08, .92) translateY(2px); } 100% { transform: scale(1, 1); } }
+.col-ico { transform-origin: 50% 85%; animation: ico-float 4.6s ease-in-out infinite; }
+.col:nth-child(2) .col-ico { animation-delay: -1.5s; }
+.col:nth-child(3) .col-ico { animation-delay: -3s; }
+.col:hover .ico-cards, .col:focus-within .ico-cards, .col:active .ico-cards { animation: ico-wiggle .7s ease-in-out; }
+.col:hover .ico-kanji, .col:focus-within .ico-kanji, .col:active .ico-kanji { animation: ico-brush .8s ease-in-out; }
+.col:hover .ico-conj, .col:focus-within .ico-conj, .col:active .ico-conj { animation: ico-stomp .7s ease-out; }
+@media (prefers-reduced-motion: reduce) { .col-ico, .col:hover .col-ico, .col:focus-within .col-ico, .col:active .col-ico { animation: none; } }
 .col-btn { width: calc(100% - 8px); min-height: 52px; padding: 8px 4px; font-size: .92rem; line-height: 1.15; }
 .col-sub { margin: 8px 0 0; font-size: .78rem; line-height: 1.5; color: var(--muted); min-height: 2.9em; }
 .col-sub b { color: var(--ink); }
