@@ -186,11 +186,15 @@
       if (pool && !pool.includes(cat)) store.setPool(track, [...pool, cat]);
     }
   };
-  // Nouvelles cartes demandées pour le premier bloc : de 0 à 30 (les anciens choix « 50 » / « Toutes » valent 30).
+  // Nouvelles cartes demandées pour la série : 0, 5, 10, 20, 50 ou -1 (« Toutes »).
   store.newPerSession = function (track) {
     const s = store.state.settings;
-    const v = track === 'kanji' && s.kNew !== undefined ? s.kNew : s.newPerSession;
-    return v < 0 || v > 30 ? 30 : v;
+    return track === 'kanji' && s.kNew !== undefined ? s.kNew : s.newPerSession;
+  };
+  // Combien de nouvelles cartes prendre parmi `available` disponibles
+  store.newCount = (track, available) => {
+    const n = store.newPerSession(track);
+    return n < 0 ? available : Math.min(available, n);
   };
   store.setNewPerSession = function (track, n) {
     if (track === 'kanji') store.state.settings.kNew = n;

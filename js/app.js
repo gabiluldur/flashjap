@@ -150,13 +150,17 @@
   }
 
   // ---------- Files de révision ----------
-  // Une session se déroule par blocs de BLOCK cartes au plus (nouvelles cartes comprises), enchaînés à volonté.
-  // Seul le premier bloc reçoit des nouvelles cartes : les suivants ne contiennent que des révisions.
+  // Au lancement, on décide de TOUT ce qui sera révisé dans la série (le plan) : les nouvelles cartes choisies, puis les
+  // révisions en attente. Le plan est coupé en blocs de BLOCK cartes au plus, enchaînés à volonté ; le dernier bloc
+  // s'adapte à ce qui reste. On peut s'arrêter après n'importe quel bloc.
   const BLOCK = 30;
 
+  // Priorité : ★ (partout) ou, en Kanji Only, "je savais le mot mais pas le kanji" (c.kprio)
+  const isPrioCard = (c, track) => !!(c.prio || (track === 'kanji' && c.kprio));
+
   // track : 'main' (recto/verso, sens au choix) ou 'kanji' (japonais d'abord, progression indépendante)
-  // first : premier bloc de la série (avec ses nouvelles cartes) ou bloc suivant (révisions seulement)
-  function buildQueue(track, first = true) {
+  // Renvoie les identifiants du plan, dans l'ordre : ★ d'abord, puis les nouvelles cartes, puis les révisions les plus en retard.
+  function buildPlan(track) {
     const { cards } = store.state;
     const now = Date.now();
     const P = (c) => store.progress(c, track);
@@ -164,25 +168,25 @@
 
     const due = pool.filter((c) => P(c).stage >= 1 && P(c).stage < srs.VALIDATED && P(c).due <= now).sort((a, b) => P(a).due - P(b).due);
     const fresh = pool.filter((c) => P(c).stage === 0);
-    // Priorité : ★ (partout) ou, en Kanji Only, "je savais le mot mais pas le kanji" (c.kprio)
-    const isPrio = (c) => !!(c.prio || (track === 'kanji' && c.kprio));
+    const normal = shuffle(fresh.filter((c) => !isPrioCard(c, track)));
+    const news = [...fresh.filter((c) => isPrioCard(c, track)), ...normal.slice(0, store.newCount(track, normal.length))];
 
-    // Nouvelles cartes (premier bloc seulement) : les ★ d'abord, puis le nombre choisi, tirées au hasard
-    let news = [];
-    if (first) {
-      const normal = shuffle(fresh.filter((c) => !isPrio(c))).slice(0, store.newPerSession(track));
-      news = [...fresh.filter(isPrio), ...normal].slice(0, BLOCK);
+    const plan = [...news, ...due];
+    plan.sort((a, b) => (isPrioCard(b, track) ? 1 : 0) - (isPrioCard(a, track) ? 1 : 0)); // prioritaires d'abord (tri stable)
+    return { ids: plan.map((c) => c.id), dueN: due.length, newN: news.length };
+  }
+
+  // Cartes encore à faire dans la série : celles du bloc interrompu (si on a quitté avant la fin), puis le reste du plan.
+  function pendingIds(s) {
+    const active = (id) => { const c = store.byId(id); return !!c && store.isActive(c); };
+    const left = [];
+    const seen = new Set();
+    for (const it of s.queue) {
+      if (it.practice || s.done.has(it.id) || seen.has(it.id) || !active(it.id)) continue;
+      seen.add(it.id);
+      left.push(it.id);
     }
-    // Le reste du bloc : les révisions, ★ d'abord puis les plus en retard
-    const dueBlock = [...due.filter(isPrio), ...due.filter((c) => !isPrio(c))].slice(0, BLOCK - news.length);
-
-    const queue = shuffle([...news, ...dueBlock]);
-    queue.sort((a, b) => (isPrio(b) ? 1 : 0) - (isPrio(a) ? 1 : 0)); // prioritaires d'abord (tri stable)
-    return {
-      items: queue.map((c) => ({ id: c.id, practice: false })),
-      dueN: dueBlock.length, newN: news.length, // contenu de ce bloc
-      dueTotal: due.length, freshTotal: fresh.length, // tout ce qui attend dans la sélection
-    };
+    return [...left, ...s.run.rest.filter(active)];
   }
 
   // ---------- Graphique de progression par jour ----------
@@ -428,7 +432,7 @@
   // (les chiffres sont ceux de toute la collection : le choix des leçons se fait sur l'écran d'options).
   function revCol(track, title, counts) {
     const now = Date.now();
-    const fresh = Math.min(counts.fresh, store.newPerSession(track));
+    const fresh = store.newCount(track, counts.fresh);
     let btn;
     let sub;
     if (!counts.total) {
@@ -455,7 +459,7 @@
   // Chaque bulle (Cartes, Kanji) a son propre écran d'options et ses propres choix, retenus d'une fois sur l'autre :
   // leçons à réviser, nouvelles cartes du premier bloc et, pour les Cartes seulement, le sens. La Conjugaison n'en a pas.
   let optTrack = 'main';
-  const NEW_CHOICES = [0, 5, 10, 20, 30];
+  const NEW_CHOICES = [0, 5, 10, 20, 50, -1]; // -1 = toutes
 
   // Enregistre la sélection de leçons de la piste ; null = « Toutes ».
   function setPool(pool) {
@@ -492,7 +496,7 @@
     // Une sélection qui ne contient aucune leçon de cette piste (ex. choisie en Cartes, sans aucun kanji) ne montrerait
     // aucune coche : on revient à « Toutes ».
     if (pool && !pool.some((k) => list.some((e) => e.key === k))) { store.setPool(track, null); persist(); }
-    const q = buildQueue(track, true);
+    const planned = buildPlan(track).ids.length;
     const newN = store.newPerSession(track);
 
     $('#app').innerHTML = `
@@ -511,11 +515,11 @@
         <div class="set-block">
           <h3 class="sub">Nouvelles cartes</h3>
           <div class="segment" role="group" aria-label="Nouvelles cartes">
-            ${NEW_CHOICES.map((n) => `<button data-action="opt-new" data-val="${n}" aria-pressed="${newN === n}">${n || 'Aucune'}</button>`).join('')}
+            ${NEW_CHOICES.map((n) => `<button data-action="opt-new" data-val="${n}" aria-pressed="${newN === n}">${n < 0 ? 'Toutes' : n || 'Aucune'}</button>`).join('')}
           </div>
         </div>
         <div class="actions" style="justify-content:center">
-          <button class="btn primary big" data-action="opts-go" ${q.items.length ? '' : 'disabled'}>${q.items.length ? 'Commencer' : 'Rien à réviser'}</button>
+          <button class="btn primary big" data-action="opts-go" ${planned ? '' : 'disabled'}>${planned ? 'Commencer' : 'Rien à réviser'}</button>
         </div>
       </section>`;
     if (enter) window.scrollTo(0, 0);
@@ -639,19 +643,24 @@
   // ---------- Session ----------
   const heatOf = (n) => (n >= 20 ? 4 : n >= 10 ? 3 : n >= 5 ? 2 : n >= 3 ? 1 : 0);
 
-  // prev : la session (bloc) précédente de la même série, pour enchaîner le bloc suivant (sans nouvelles cartes).
+  // prev : le bloc précédent de la même série, pour enchaîner le bloc suivant (la suite du plan décidé au lancement).
   // Une série = un lancement depuis l'écran d'options + tous les blocs enchaînés ensuite : elle compte pour UNE session
   // (compteur et succès), et ses cartes se cumulent pour « Marathonien » / « Sans faute ».
   function startSession(track, prev) {
     audio.playXmas(); // morceau de Noël, une seule fois par chargement, au premier lancement d'une session
-    const q = buildQueue(track, !prev);
-    if (!q.items.length) return;
+    const ids = prev ? pendingIds(prev) : buildPlan(track).ids;
+    if (!ids.length) return;
+    const block = prev ? prev.run.block + 1 : 1;
+    const rest = ids.slice(BLOCK);
+    // Dans le bloc, l'ordre est mélangé, ★ d'abord
+    const items = shuffle(ids.slice(0, BLOCK)).map((id) => ({ id, practice: false }));
+    items.sort((a, b) => (isPrioCard(store.byId(b.id), track) ? 1 : 0) - (isPrioCard(store.byId(a.id), track) ? 1 : 0));
     sess = {
       track,
-      run: prev ? { block: prev.run.block + 1, done: prev.run.done, ko: prev.run.ko } : { block: 1, done: 0, ko: 0 },
-      queue: q.items,
+      run: { block, blocks: block + Math.ceil(rest.length / BLOCK), rest, done: prev ? prev.run.done : 0, ko: prev ? prev.run.ko : 0 },
+      queue: items,
       idx: 0,
-      total: q.items.length,
+      total: items.length,
       done: new Set(),
       flipped: false,
       busy: false,
@@ -1022,8 +1031,8 @@
     const tallyStep = bonus ? Math.min(220, 1500 / bonus) : 0;
     const done = sess.done.size;
     const rate = sess.ok + sess.ko ? Math.round((sess.ok / (sess.ok + sess.ko)) * 100) : 0;
-    const rest = buildQueue(sess.track, false); // bloc suivant : révisions seulement, jamais de nouvelles cartes
-    const more = rest.items.length > 0;
+    const pending = pendingIds(sess).length; // ce qui reste du plan de la série (bloc interrompu compris)
+    const more = pending > 0;
     const lastLevel = sess.levelUps[sess.levelUps.length - 1];
 
     // Étoiles selon la réussite (sans pression : une étoile minimum) + niveau atteint avec barre animée
@@ -1039,7 +1048,7 @@
           ${[1, 2, 3].map((n) => `<i class="${n <= stars ? 'on' : ''}" style="--d:${0.15 + n * 0.22}s">★</i>`).join('')}
         </div>
         <h1>${headline}</h1>
-        <p class="muted">${sess.track === 'kanji' ? 'Session Kanji · ' : ''}${sess.run.block > 1 ? `Bloc ${sess.run.block} · ` : ''}${plural(done, 'carte revue', 'cartes revues')}</p>
+        <p class="muted">${sess.track === 'kanji' ? 'Session Kanji · ' : ''}${sess.run.blocks > 1 ? `Bloc ${sess.run.block} sur ${sess.run.blocks} · ` : ''}${plural(done, 'carte revue', 'cartes revues')}</p>
         ${lastLevel ? `<p class="lvl-up">Niveau ${lastLevel} atteint : ${esc(levels.titleOf(lastLevel))}</p>` : ''}
         <div class="lvl-block">
           <div class="lvl-line"><span>Niveau ${to.level} · ${esc(to.title)}</span><span>${fmtN(to.into)} / ${fmtN(to.need)} XP</span></div>
@@ -1057,7 +1066,7 @@
         </div>` : ''}
         <div class="actions" style="justify-content:center">
           ${more
-            ? `<button class="btn primary" data-action="next-block">Bloc suivant · ${plural(rest.dueTotal, 'carte à réviser', 'cartes à réviser')}</button>
+            ? `<button class="btn primary" data-action="next-block">Bloc suivant · ${plural(Math.min(pending, BLOCK), 'carte', 'cartes')}</button>
                <button class="btn" data-action="home">Retour à l'accueil</button>`
             : '<button class="btn primary" data-action="home">Retour à l\'accueil</button>'}
         </div>
