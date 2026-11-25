@@ -432,7 +432,6 @@
   // (les chiffres sont ceux de toute la collection : le choix des leçons se fait sur l'écran d'options).
   function revCol(track, title, counts) {
     const now = Date.now();
-    const fresh = store.newCount(track, counts.fresh);
     let btn;
     let sub;
     if (!counts.total) {
@@ -443,7 +442,7 @@
       sub = counts.nextDue ? `Prochaine<br>${esc(srs.fmtDue(counts.nextDue, now))}` : 'Tout est validé,<br>bravo !';
     } else {
       btn = `<button class="btn primary col-btn" data-action="opts" data-track="${track}">Réviser</button>`;
-      sub = `<b>${fmtN(counts.due)}</b> à réviser<br>${plural(fresh, 'nouvelle', 'nouvelles')}`;
+      sub = `<b>${fmtN(counts.due)}</b> à réviser`;
     }
     return `<div class="col"><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
   }
