@@ -13,6 +13,7 @@
   const ADVANCE_DELAY = 380;
   const POP_DURATION = 2400;
   const MASTER_XP = 100; // bonus unique quand on déclare un mot "masterisé"
+  const PRACTICE_XP = 4; // une carte ratée puis réussie à la repasse rapporte un peu d'XP (moins qu'une vraie révision, mais jamais 0)
 
   let view = 'home'; // home | session | summary | words
   // L'écran affiché est aussi publié sur <body> (data-view) : le CSS s'en sert, par exemple pour n'afficher l'interrupteur de thème que sur l'accueil.
@@ -711,7 +712,7 @@
       <section class="session" data-heat="${heatOf(sess.combo)}">
         <div class="s-top">
           <button class="btn ghost" data-action="quit">✕ Terminer</button>
-          <span class="s-count">${sess.done.size} / ${sess.total}</span>
+          <span class="s-count">${sess.done.size} / ${sess.total}<small class="s-bloc">Bloc ${sess.run.block} / ${sess.run.blocks}</small></span>
           <div class="combo-wrap">
             <span class="combo" id="combo"></span>
             <div class="combo-dots" id="comboDots">${dotsHtml()}</div>
@@ -880,9 +881,10 @@
       sound = ok ? 'ok' : 'ko';
 
       if (item.practice) {
-        // Repasse de fin de boucle : entraînement, sans effet sur le planning ni sur l'XP.
+        // Repasse (carte ratée ou repassée) : sans effet sur le planning ni sur le combo, mais la réussir rapporte un peu d'XP.
         if (!ok) sess.queue.push({ id: item.id, practice: true });
-        pop(ok ? 'Bien vu !' : 'On la reverra', '', ok ? '' : 'miss');
+        if (ok) { gainXp(PRACTICE_XP); pop(`+${PRACTICE_XP} XP`, 'Bien vu !'); }
+        else pop('On la reverra', '', 'miss');
       } else {
         if (!sess.counted) { sess.counted = true; s.stats.sessions++; }
         if (!ok) endStreak(); // l'échec achève la série : elle laisse son point
@@ -2273,6 +2275,9 @@
       if (q.choices[i].right) b.classList.add('ok'); else if (i === n) b.classList.add('ko'); else b.classList.add('dim');
     });
     cjRecord(q.fam, q.cls, ch.right);
+    // Un exercice de conjugaison compte comme une carte révisée : compteurs, graphique par jour et total communautaire
+    store.state.stats.reviews++;
+    store.today().reviews++;
     const sent = q.kind === 'sent';
     if (sent) { // la phrase se complète avec la bonne forme
       const blank = $('#conjBlank');
@@ -2351,6 +2356,7 @@
     FJ.fx.confetti({ count: rate >= 90 ? 110 : rate >= 60 ? 60 : 0 });
     FJ.fx.countUp($('#cjXp'), cj.xp, 900, '+');
     persist();
+    if (FJ.sync && FJ.sync.flushTally) FJ.sync.flushTally(); // fin de série : le cumul part tout de suite (comme en fin de session de cartes)
     cj = null;
   }
 

@@ -88,7 +88,7 @@ Les données (cartes + progression) sont stockées dans le `localStorage` du nav
 ## Règles
 - Échelle de Leitner : 10 min → 1 j → 2 j → 3 j → 1 sem → 2 sem → 1 mois → 3 mois → **validée**.
   Un échec renvoie à l'étape 1 (10 min). Les intervalles en jours reviennent à 4 h du matin du jour cible.
-- « À revoir » et « Repasser » remettent la carte en fin de boucle. Les repasses après un échec ne changent ni le planning ni l'XP.
+- « À revoir » et « Repasser » remettent la carte en fin de boucle. Les repasses après un échec ne changent ni le planning ni le combo, mais en réussir une rapporte 4 XP (moins qu'une vraie révision, jamais 0).
 - XP : 10 + 2 × étape (+5 première fois, +40 à la validation, + combo plafonné à +5). Un échec ne rapporte rien.
 - Niveaux : 50 statuts, ~349 000 XP cumulés pour le niveau 50. Courbe réglable via `LEVEL_BASE` / `LEVEL_SCALE` (`js/levels.js`).
 - Rangs : un tous les 5 niveaux (Pousse, Bambou, Bronze, Argent, Or, Jade, Saphir, Rubis, Améthyste, Dragon).
@@ -117,7 +117,7 @@ Les données (cartes + progression) sont stockées dans le `localStorage` du nav
 - **QCM** : pas de kanji, traduction derrière l'icône **i** (d'office pour `かえる` et `いる`). Après chaque réponse, le **groupe du verbe** est indiqué. **Rien ne défile tout seul** : c'est toujours l'utilisateur qui touche « Suivant ». Mauvaises réponses réalistes (erreur de groupe, mauvaise base, forme voisine, terminaison voisine, forme du dictionnaire).
 - **Phrases à compléter** : 49 phrases courtes **écrites à la main**, de la vie de tous les jours, aux structures et à la place des mots variées (`SENTENCES`). Chaque phrase contient un indice qui impose une seule forme : ください → て ; ぜんぜん / あまり / なにも → négatif ; mot de passé (きのう, おととい, せんしゅう…) + mot négatif → passé négatif. Pas de formes polies dans les phrases (sans repère de politesse, la réponse ne serait plus unique). Après la réponse, la phrase est complétée et sa **traduction française complète** s'affiche ; après une erreur, une ligne de règle en plus.
 - **Suivi léger** : réussites / erreurs par compétence (terminaison × type de forme) dans les compteurs synchronisés (`settings.cnt`, clés `cj:famille:type:o|k`). Les compétences où l'on se trompe reviennent plus souvent ; le bilan dit « À retravailler : … ».
-- **XP** : 8 par bonne réponse, +1 par réponse juste d'affilée (jusqu'à +4), rien en cas d'erreur. Ne compte ni dans « cartes révisées » ni dans le compteur communautaire.
+- **XP** : 8 par bonne réponse, +1 par réponse juste d'affilée (jusqu'à +4), rien en cas d'erreur. Chaque exercice (juste ou raté) compte comme une carte révisée : `stats.reviews`, graphique par jour et compteur communautaire.
 - **Fiche** (deux versions : une colonne sur téléphone ; deux colonnes, plus grande, sur ordinateur dès 820 px) (ⓘ de l'accueil, ou ⓘ affiché après une erreur : elle s'ouvre alors en feuille par-dessus la série, qu'on retrouve intacte) : ます, ない, て par groupe (la forme en た n'y figure pas), les « faux る » sous le 1er groupe, et une section adjectifs.
 - Touches : 1 à 5 pour répondre, Entrée / Espace pour la suite, Échap pour terminer.
 - À venir (une étape à la fois) : adjectifs dans le jeu, succès dédiés.

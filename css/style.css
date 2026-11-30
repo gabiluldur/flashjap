@@ -199,7 +199,8 @@ details .actions { margin-top: 8px; }
 /* ---------- Session ---------- */
 .s-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .s-top .btn { white-space: nowrap; }
-.s-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .95rem; white-space: nowrap; }
+.s-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .95rem; white-space: nowrap; text-align: center; }
+.s-bloc { display: block; font-size: .72rem; letter-spacing: .04em; opacity: .85; }
 .combo { flex: 1; min-width: 0; text-align: right; font-size: .85rem; color: var(--xp); font-weight: 600; min-height: 1.2em; transform-origin: right center; white-space: nowrap; }
 .combo.bump { animation: combo-bump .45s cubic-bezier(.2, 1.6, .4, 1); }
 .combo[data-heat="1"] { font-size: .95rem; }
