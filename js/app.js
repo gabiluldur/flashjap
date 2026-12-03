@@ -450,7 +450,7 @@
       sub = counts.nextDue ? `Prochaine<br>${esc(srs.fmtDue(counts.nextDue, now))}` : 'Tout est validé,<br>bravo !';
     } else {
       btn = `<button class="btn primary col-btn" data-action="opts" data-track="${track}">Réviser</button>`;
-      sub = 'Révision<br>disponible';
+      sub = '<span class="nowrap">Révision <b>disponible</b></span>';
     }
     return `<div class="col"><i class="col-ico ico-${track === 'kanji' ? 'kanji' : 'cards'}" aria-hidden="true"></i><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
   }

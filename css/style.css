@@ -706,6 +706,8 @@ body:not([data-view="home"]) .theme-row { display: none; }
 .col-btn { width: calc(100% - 8px); min-height: 52px; padding: 8px 4px; font-size: .92rem; line-height: 1.15; }
 .col-sub { margin: 8px 0 0; font-size: .78rem; line-height: 1.5; color: var(--muted); min-height: 2.9em; }
 .col-sub b { color: var(--ink); }
+.col-sub .nowrap { white-space: nowrap; }
+@media (max-width: 400px) { .col-sub .nowrap { font-size: .68rem; letter-spacing: -.01em; } }
 .beta { display: inline-block; font-size: .6rem; font-weight: 800; letter-spacing: .08em; padding: 1px 6px; border-radius: 6px; background: var(--xp); color: #1f2430; vertical-align: middle; line-height: 1.5; }
 .info-link { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; border-radius: 50%; }
 .info-link:hover { color: var(--ink); background: var(--surface); }
