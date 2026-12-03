@@ -770,3 +770,52 @@ body:not([data-view="home"]) .theme-row { display: none; }
 .fb-x { border: 0; background: transparent; color: var(--muted); font-size: 1rem; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex: none; }
 .fb-x:hover { background: var(--line); }
 .fb-text { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Kanji : tracé animé, cases de composants, assemblage ---------- */
+:root { --kc0: #3f63b8; --kc1: #c98a1a; --kc2: #1f9a84; --kc3: #d2506a; --kc4: #8a5fd0; }
+:root[data-theme="dark"] { --kc0: #7a9be0; --kc1: #e3b04f; --kc2: #46c2ab; --kc3: #ee7c8b; --kc4: #b690f5; }
+
+.fcard.kcard { cursor: default; }
+.fcard.kcard .face { justify-content: flex-start; gap: 6px; padding: 38px 18px 22px; min-height: 300px; }
+.kfront { cursor: pointer; flex: 1; display: grid; place-items: center; width: 100%; }
+.kfront .kbig { font-size: clamp(5rem, 30vw, 7.5rem); line-height: 1.1; }
+.kmeaning { margin: 0; font-size: 1.5rem; font-weight: 600; }
+.kreading { margin: 0 0 4px; font-size: 1.15rem; }
+.kbig-sm { font-size: 6rem; line-height: 1.1; margin: 4px 0 8px; }
+
+.kstage-wrap { position: relative; width: min(240px, 70vw); aspect-ratio: 1; margin: 2px auto 4px; border-radius: 16px; background: var(--surface-2); }
+.kstage { width: 100%; height: 100%; display: block; overflow: visible; }
+.kguide line { stroke: var(--line); stroke-width: .6; stroke-dasharray: 2 2.5; }
+.kpart path { fill: none; stroke: currentColor; stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; }
+.kmini path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.kreplay { position: absolute; right: 8px; bottom: 8px; border: 0; border-radius: 99px; background: var(--surface); color: var(--ink); width: 34px; height: 34px; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+.kreplay:hover { background: var(--accent); color: var(--accent-ink); }
+
+.keq { display: flex; align-items: stretch; justify-content: center; gap: 6px; margin: 8px 0; width: 100%; }
+.kop { align-self: center; color: var(--muted); font-size: 1.2rem; }
+.keqbox { flex: 1 1 0; max-width: 112px; min-width: 66px; background: var(--surface-2); border: 2px solid transparent; border-radius: 12px; padding: 8px 4px 7px; text-align: center; transition: border-color .25s, transform .25s, background .25s; }
+.keqbox .kmini { width: 46px; height: 46px; display: block; margin: 0 auto 2px; }
+.keqbox b { font-size: 1.05rem; display: block; line-height: 1.1; color: var(--ink); }
+.keqbox small { font-size: .74rem; color: var(--muted); line-height: 1.2; display: block; }
+.keqbox.on { border-color: currentColor; transform: translateY(-3px); background: var(--surface); }
+.keqbox.done { border-color: color-mix(in srgb, currentColor 35%, transparent); }
+.keqbox.result { color: var(--xp); }
+.kstory { background: var(--surface-2); border-radius: 12px; padding: 10px 13px; margin: 6px 0 0; line-height: 1.55; text-align: left; width: 100%; font-size: .98rem; }
+
+.kslots { display: flex; justify-content: center; gap: 8px; margin: 14px 0 10px; }
+.kslot { width: 78px; min-height: 84px; border: 2px dashed var(--line); border-radius: 14px; background: var(--surface-2); display: grid; place-items: center; text-align: center; cursor: pointer; padding: 4px; font-size: 2rem; color: var(--muted); }
+.kslot.filled { border-style: solid; border-color: var(--accent); color: var(--ink); }
+.kslot small { display: block; font-size: .72rem; color: var(--muted); line-height: 1.1; }
+.kslot.ok { border-color: var(--ok); }
+.kslot.bad { border-color: var(--ko); }
+.ktiles { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 4px 0; max-width: 340px; }
+.ktile { width: 78px; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; text-align: center; font: inherit; }
+.ktile b { display: block; font-size: 1.7rem; font-weight: 500; line-height: 1.15; }
+.ktile small { font-size: .72rem; color: var(--muted); }
+.ktile:active { transform: scale(.96); }
+.ktile:disabled { opacity: .22; cursor: default; }
+.kslots.shake { animation: kshake .4s; }
+@keyframes kshake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .keqbox, .kslots.shake { transition: none; animation: none; } }
+.controls.solo { justify-content: center; }
+.credits a { color: inherit; }

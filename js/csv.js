@@ -90,7 +90,6 @@
     const vii = head.findIndex((h) => ['verso_image', 'verso_img'].includes(h));
 
     const ei = head.findIndex((h) => ['emoji', 'émoji'].includes(h)); // un seul emoji par carte, facultatif
-    const ki = head.findIndex((h) => ['kanji_only', 'kanjionly'].includes(h)); // "on"/"force" ou "off" : voir js/kanji.js
     const ci = head.findIndex((h) => CAT_HEADERS.includes(h)); // catégorie / leçon : une seule par carte
     // Correction d'une carte déjà importée : ancien texte (recto + verso). L'import corrige alors la carte sur place
     // (voir store.addCards) au lieu d'en créer une seconde.
@@ -118,9 +117,6 @@
       if (wasRecto && wasVerso) card.was = { recto: wasRecto, verso: wasVerso };
       const cat = cleanCategory(row[ci]);
       if (cat) card.cat = cat;
-      const kanjiOnly = (row[ki] || '').trim().toLowerCase();
-      if (kanjiOnly === 'off') card.kanjiForce = false;
-      else if (kanjiOnly === 'on' || kanjiOnly === 'force') card.kanjiForce = true;
       cards.push(card);
     }
     return { cards, skipped, error: null };

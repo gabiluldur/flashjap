@@ -33,6 +33,32 @@
     return step.ms ? now + step.ms : dayDue(now, step.days);
   }
 
+  // Kanji : 4 phases au lieu de 9 étapes. Étape 0 = nouveau ; 1 = phase 2 à faire (10 min après l'assemblage, ou après
+  // un échec) ; 2 = phase 3 (1 jour) ; 3 = phase 4 (4 jours) ; 4 = validé. La phase 1 est l'assemblage (étape 0 → 1) ;
+  // un kanji sans assemblage possible démarre directement à la phase 2 (étape 0 → 2). Un échec renvoie à l'étape 1.
+  const KSTEPS = [{ ms: 10 * MIN }, { days: 1 }, { days: 4 }];
+  const KVALIDATED = KSTEPS.length + 1;
+  const validatedFor = (track) => (track === 'kanji' ? KVALIDATED : VALIDATED);
+
+  function reviewK(card, ok, now, canAssemble) {
+    const before = card.stage;
+    card.last = now;
+    if (ok) {
+      card.ok++;
+      card.stage = before === 0 && !canAssemble ? 2 : before + 1;
+    } else {
+      card.ko++;
+      card.stage = FAIL_STAGE;
+    }
+    const validated = card.stage >= KVALIDATED;
+    const step = KSTEPS[card.stage - 1];
+    card.due = validated ? 0 : step.ms ? now + step.ms : dayDue(now, step.days);
+    return { before, after: card.stage, due: card.due, validated, first: before === 0 };
+  }
+
+  // Phase affichée (1 à 4) d'un kanji selon son étape ; canAssemble : l'assemblage existe pour ce kanji.
+  const kphase = (stage, canAssemble) => (stage === 0 ? (canAssemble ? 1 : 2) : Math.min(stage + 1, 4));
+
   // Applique une révision (à ne faire que pour une vraie révision, pas une "repasse" de fin de session).
   function review(card, ok, now) {
     const before = card.stage;
@@ -80,5 +106,5 @@
     return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
   }
 
-  FJ.srs = { STEPS, VALIDATED, review, xpFor, fmtDue, fmtDuration, dueFor };
+  FJ.srs = { STEPS, VALIDATED, KSTEPS, KVALIDATED, validatedFor, reviewK, kphase, review, xpFor, fmtDue, fmtDuration, dueFor };
 })();

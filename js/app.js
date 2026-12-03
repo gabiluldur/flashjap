@@ -156,18 +156,19 @@
   // s'adapte à ce qui reste. On peut s'arrêter après n'importe quel bloc.
   const BLOCK = 30;
 
-  // Priorité : ★ (partout) ou, en Kanji Only, "je savais le mot mais pas le kanji" (c.kprio)
-  const isPrioCard = (c, track) => !!(c.prio || (track === 'kanji' && c.kprio));
+  // Priorité : ★ (cartes classiques seulement : les kanji n'ont pas de priorité)
+  const isPrioCard = (c) => !!c.prio;
 
-  // track : 'main' (recto/verso, sens au choix) ou 'kanji' (japonais d'abord, progression indépendante)
+  // track : 'main' (cartes, recto/verso, sens au choix) ou 'kanji' (le paquet Kanji, c.kj, 4 phases)
   // Renvoie les identifiants du plan, dans l'ordre : ★ d'abord, puis les nouvelles cartes, puis les révisions les plus en retard.
   function buildPlan(track) {
     const { cards } = store.state;
     const now = Date.now();
     const P = (c) => store.progress(c, track);
-    const pool = cards.filter((c) => store.isActive(c) && store.inPool(c, track) && (track === 'main' || kanji.view(c)));
+    const pool = cards.filter((c) => store.isActive(c) && store.inPool(c, track) && !!c.kj === (track === 'kanji'));
+    const done = srs.validatedFor(track);
 
-    const due = pool.filter((c) => P(c).stage >= 1 && P(c).stage < srs.VALIDATED && P(c).due <= now).sort((a, b) => P(a).due - P(b).due);
+    const due = pool.filter((c) => P(c).stage >= 1 && P(c).stage < done && P(c).due <= now).sort((a, b) => P(a).due - P(b).due);
     const fresh = pool.filter((c) => P(c).stage === 0);
     const normal = shuffle(fresh.filter((c) => !isPrioCard(c, track)));
     const news = [...fresh.filter((c) => isPrioCard(c, track)), ...normal.slice(0, store.newCount(track, normal.length))];
@@ -361,8 +362,13 @@
     b.title = { synced: 'Synchronisé', syncing: 'Envoi en cours…', connecting: 'Connexion…', offline: 'Hors-ligne', error: 'Erreur de synchronisation' }[u.status] || '';
   }
 
+  let backupTried = false;
   function syncChanged() {
     updateSyncBadge();
+    if (FJ.syncUi.phase === 'signedin' && FJ.syncUi.status === 'synced' && !backupTried && FJ.sync && FJ.sync.saveBackup) {
+      const b = store.kanjiBackup();
+      if (b) { backupTried = true; FJ.sync.saveBackup(b.text, b.at); } // copie de sécurité d'avant les kanji, une seule fois par compte
+    }
     if (FJ.syncUi.phase === 'signedin' && !(FJ.store.state.settings.ach || {}).cloud) scheduleAchCheck(); // succès "Nuagiste"
     const box = $('#syncBox');
     if (box) box.innerHTML = syncInner();
@@ -371,6 +377,7 @@
 
   // Appelé quand des données arrivent d'un autre appareil : rafraîchit l'affichage sans toucher à une session en cours.
   function refresh() {
+    store.migrateKanji();
     applySound();
     updateHeader();
     scheduleAchCheck(); // des données d'un autre appareil peuvent débloquer des succès
@@ -437,13 +444,13 @@
     let sub;
     if (!counts.total) {
       btn = '<button class="btn primary col-btn" disabled>Réviser</button>';
-      sub = track === 'kanji' ? 'Pack Kanji<br>non ajouté' : '';
+      sub = '';
     } else if (!counts.due && !counts.fresh) {
       btn = '<button class="btn primary col-btn" disabled>Rien à réviser</button>';
       sub = counts.nextDue ? `Prochaine<br>${esc(srs.fmtDue(counts.nextDue, now))}` : 'Tout est validé,<br>bravo !';
     } else {
       btn = `<button class="btn primary col-btn" data-action="opts" data-track="${track}">Réviser</button>`;
-      sub = `<b>${fmtN(counts.due)}</b> à réviser`;
+      sub = 'Révision<br>disponible';
     }
     return `<div class="col"><i class="col-ico ico-${track === 'kanji' ? 'kanji' : 'cards'}" aria-hidden="true"></i><h3 class="col-title">${title}</h3>${btn}<p class="col-sub">${sub}</p></div>`;
   }
@@ -513,14 +520,15 @@
           </div>
         </div>` : ''}
         <div class="set-block">
-          <h3 class="sub">Nouvelles cartes</h3>
-          <div class="segment" role="group" aria-label="Nouvelles cartes">
+          <h3 class="sub">${track === 'kanji' ? 'Nouveaux kanji' : 'Nouvelles cartes'}</h3>
+          <div class="segment" role="group" aria-label="${track === 'kanji' ? 'Nouveaux kanji' : 'Nouvelles cartes'}">
             ${NEW_CHOICES.map((n) => `<button data-action="opt-new" data-val="${n}" aria-pressed="${newN === n}">${n < 0 ? 'Toutes' : n || 'Aucune'}</button>`).join('')}
           </div>
         </div>
         <div class="actions" style="justify-content:center">
           <button class="btn primary big" data-action="opts-go" ${planned ? '' : 'disabled'}>${planned ? 'Commencer' : 'Rien à réviser'}</button>
         </div>
+        ${track === 'kanji' ? '<p class="muted small" style="text-align:center;margin:14px 0 0">Tracés des kanji : <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> © Ulrich Apel, licence CC BY-SA 3.0. Origines des caractères : <a href="https://en.wiktionary.org" target="_blank" rel="noopener">Wiktionnaire anglais</a> (CC BY-SA), reformulées.</p>' : ''}
       </section>`;
     if (enter) window.scrollTo(0, 0);
   }
@@ -560,7 +568,7 @@
           </div>
           <div class="cols">
             ${cardsCol}
-            ${revCol('kanji', 'Kanji', empty ? { total: 0 } : k)}
+            ${revCol('kanji', 'Kanji', k)}
             ${conjCol()}
           </div>
           ${empty
@@ -584,7 +592,7 @@
           <h3 class="sub">Mémoire</h3>
           ${stackBlock(c)}
           <p class="recent">Aujourd'hui : ${plural(todayReviews, 'carte revue', 'cartes revues')} · 7 derniers jours : ${fmtN(store.periodTotals(7))}${extras.length ? '<br>' + extras.join(' · ') : ''}</p>
-          <p class="recent">${k.total ? `Kanji révisés : <b>${fmtN(k.known)}</b> / ${fmtN(k.total)}<br>` : ''}Conjugaisons révisées : <b>${fmtN(cjDone())}</b></p>
+          <p class="recent">${k.total ? `Kanji connus : <b>${fmtN(k.known)}</b> / ${fmtN(k.total)}<br>` : ''}Conjugaisons révisées : <b>${fmtN(cjDone())}</b></p>
         </div>
         <div class="prog-sec">
           <h3 class="sub">Compteurs</h3>
@@ -611,10 +619,9 @@
         </div>
         <details>
           <summary>Packs de démarrage</summary>
-          <p class="muted small">Ajoute des cartes toutes prêtes (jamais de remplacement, seulement de l'ajout — comme un import CSV classique).</p>
+          <p class="muted small">Ajoute des cartes toutes prêtes (jamais de remplacement, seulement de l'ajout — comme un import CSV classique). Les kanji sont déjà là : ils ont leur propre bulle.</p>
           <div class="actions">
             <button class="btn" data-action="starter-vocab">📦 Vocabulaire de base (1000 mots)</button>
-            <button class="btn" data-action="starter-kanji">🈶 Kanji de base (145 kanjis)</button>
           </div>
         </details>
         <details>
@@ -623,6 +630,7 @@
           <div class="actions">
             <button class="btn" data-action="export-json">Exporter une sauvegarde</button>
             <button class="btn" data-action="import-json">Restaurer une sauvegarde</button>
+            ${store.kanjiBackup() ? '<button class="btn" data-action="export-backup">Sauvegarde d\'avant les kanji</button>' : ''}
             <button class="btn danger" data-action="reset">Tout réinitialiser</button>
           </div>
         </details>
@@ -682,12 +690,8 @@
     renderSession();
   }
 
-  // Chaque face porte l'image de son côté (recto_image / verso_image). En Kanji Only, l'image éventuelle est au verso.
+  // Chaque face porte l'image de son côté (recto_image / verso_image).
   function faces(card) {
-    if (sess.track === 'kanji') {
-      const kv = kanji.view(card);
-      return { q: kv.front, a: kv.back, qi: '', ai: card.rimg || card.vimg || '' };
-    }
     return store.state.settings.reverse
       ? { q: card.verso, a: card.recto, qi: card.vimg, ai: card.rimg }
       : { q: card.recto, a: card.verso, qi: card.rimg, ai: card.vimg };
@@ -703,9 +707,22 @@
 
     const item = sess.queue[sess.idx];
     const card = store.byId(item.id);
-    const { q, a, qi, ai } = faces(card);
-    const p = store.progress(card, sess.track);
-    const tag = (sess.track === 'kanji' ? '漢 ' : '') + (item.practice ? 'À repasser' : p.stage === 0 ? 'Nouvelle' : `Étape ${p.stage}/${srs.VALIDATED}`);
+    const isK = sess.track === 'kanji';
+    let cardHtml;
+    if (isK) {
+      // Kanji : une seule face, le kanji reste toujours visible ; la phase (1 à 4) vient de l'étape de la carte
+      sess.kphase = kPhaseOf(item, card);
+      sess.ex = sess.kphase === 1 ? kanji.exercise(card.recto) : null;
+      sess.hold = false;
+      cardHtml = `<div class="fcard kanji kcard" id="fcard"><div class="face" id="kface">${kanjiFaceHtml(item, card, false)}</div></div>`;
+    } else {
+      const { q, a, qi, ai } = faces(card);
+      const tag = item.practice ? 'À repasser' : card.stage === 0 ? 'Nouvelle' : `Étape ${card.stage}/${srs.VALIDATED}`;
+      cardHtml = `<div class="fcard" id="fcard" role="button" tabindex="0" aria-label="Retourner la carte" data-action="flip">
+            <div class="face front"><span class="tag">${tag}</span>${speakBtn(q)}${imgHtml(qi)}${textBlock(q)}</div>
+            <div class="face back">${speakBtn(a)}${card.emoji ? `<div class="card-emoji" aria-hidden="true">${esc(card.emoji)}</div>` : ''}${imgHtml(ai)}${textBlock(a)}</div>
+          </div>`;
+    }
     const pct = Math.round((sess.done.size / sess.total) * 100);
 
     $('#app').innerHTML = `
@@ -722,19 +739,15 @@
         <div class="scene" id="scene">
           ${sess.combo >= 10 ? burnHtml() : ''}
           ${sess.combo >= 10 ? ringHtml() : ''}
-          <div class="fcard${sess.track === 'kanji' ? ' kanji' : ''}" id="fcard" role="button" tabindex="0" aria-label="Retourner la carte" data-action="flip">
-            <div class="face front"><span class="tag">${tag}</span>${speakBtn(q)}${imgHtml(qi)}${textBlock(q)}</div>
-            <div class="face back">${speakBtn(a)}${card.emoji ? `<div class="card-emoji" aria-hidden="true">${esc(card.emoji)}</div>` : ''}${imgHtml(ai)}${textBlock(a)}</div>
-          </div>
+          ${cardHtml}
         </div>
         <div class="controls" id="controls"></div>
-        <div class="controls-extra" id="controlsExtra"></div>
         <div class="tools">
-          <button class="btn ghost small-text" id="prioBtn" data-action="prio"></button>
+          ${isK ? '' : '<button class="btn ghost small-text" id="prioBtn" data-action="prio"></button>'}
           <button class="btn ghost small-text" data-action="master" title="Je maîtrise ce mot : il ne reviendra plus en révision">✓ Masterisé</button>
           <button class="btn ghost small-text" data-action="aside" title="Retire cette carte des sessions ; récupérable dans Mes mots">⏸ De côté</button>
         </div>
-        <p class="hint">Espace : retourner · ← à revoir · ↓ repasser · → je savais</p>
+        ${isK && sess.kphase === 1 ? '' : '<p class="hint">Espace : retourner · ← à revoir · ↓ repasser · → je savais</p>'}
       </section>`;
     renderControls();
     updateCombo(sess.bump);
@@ -770,34 +783,109 @@
     return true;
   }
 
-  // "Je savais le mot mais pas son kanji" : proposé en révision classique, sur une vraie révision (pas une repasse),
-  // pour une carte qui a une version Kanji Only.
-  function canNoKanji() {
-    if (!sess || sess.track !== 'main') return false;
-    const item = sess.queue[sess.idx];
-    const card = item && store.byId(item.id);
-    return !!card && !item.practice && !!kanji.view(card);
-  }
+  const SKIP_BTN = '<button class="btn big small" data-action="skip" title="Repasser à la fin de la boucle" aria-label="Repasser à la fin">↻</button>';
 
   function renderControls() {
-    $('#controls').innerHTML = sess.flipped
+    const box = $('#controls');
+    const assembling = sess.track === 'kanji' && sess.kphase === 1; // l'assemblage se joue sur les tuiles, sans boutons de notation
+    box.classList.toggle('solo', assembling);
+    if (assembling) {
+      box.innerHTML = sess.hold ? '<button class="btn primary big" data-action="k-next">Continuer</button>' : SKIP_BTN;
+      return;
+    }
+    box.innerHTML = sess.flipped
       ? `<button class="btn ko big" data-action="ko">✗ À revoir</button>
-         <button class="btn big small" data-action="skip" title="Repasser à la fin de la boucle" aria-label="Repasser à la fin">↻</button>
+         ${SKIP_BTN}
          <button class="btn ok big" data-action="ok">✓ Je savais</button>`
       : `<button class="btn primary big" data-action="flip">Retourner</button>
-         <button class="btn big small" data-action="skip" title="Repasser à la fin de la boucle" aria-label="Repasser à la fin">↻</button>`;
-    $('#controlsExtra').innerHTML = sess.flipped && canNoKanji()
-      ? '<button class="btn kanji-miss" data-action="ok-kanji" title="Réussi en révision classique, et ce mot passe en priorité dans Kanji Only">✓ Je savais, mais pas le kanji <span lang="ja">漢</span></button>'
-      : '';
+         ${SKIP_BTN}`;
   }
 
-  // Ce mot a été réussi en classique mais pas son kanji : il passe en tête de la prochaine session Kanji Only,
-  // à réviser tout de suite. Sa progression Kanji déjà validée repart de l'étape 1.
-  function flagKanjiPriority(card, now) {
-    const kp = store.ensureProgress(card, 'kanji');
-    if (kp.stage >= srs.VALIDATED) kp.stage = 1;
-    if (kp.stage >= 1) kp.due = now;
-    card.kprio = true;
+  // ---------- Kanji : une seule face, le kanji reste toujours visible ----------
+  // Phase 1 : assemblage (sens + cases « ? » + 6 morceaux) · 2 : nouvelle (tracé animé, composants, histoire)
+  // 3 : en cours (dessin sur demande) · 4 : connue (kanji, sens, lecture). Rien de tout cela n'est écrit au joueur.
+  function kPhaseOf(item, card) {
+    return item.practice ? 2 : srs.kphase(card.stage, kanji.canAssemble(card.recto));
+  }
+
+  function kanjiFaceHtml(item, card, back) {
+    const ch = card.recto;
+    const i = kanji.info(ch);
+    const ph = sess.kphase;
+    const meaning = i ? i.m : card.verso.split('\n')[0];
+    const reading = i ? i.r : '';
+    const tag = item.practice ? 'À repasser' : card.stage === 0 ? 'Nouveau' : '';
+    const t = tag ? `<span class="tag">${tag}</span>` : '';
+    if (!back) {
+      if (ph === 1) return t + kanji.exerciseHtml(sess.ex);
+      return `${t}<div class="kfront" data-action="flip" role="button" tabindex="0" aria-label="Retourner la carte"><div class="kbig" lang="ja">${esc(ch)}</div></div>`;
+    }
+    const head = `${t}${speakBtn(reading || ch)}`;
+    const text = `<h2 class="kmeaning">${esc(meaning)}</h2>${reading ? `<p class="kreading" lang="ja">${esc(reading)}</p>` : ''}`;
+    if (ph === 4 || !i) return `${head}<div class="kbig-sm" lang="ja">${esc(ch)}</div>${text}`;
+    return `${head}${text}${kanji.stageHtml()}${kanji.eqHtml(ch)}${kanji.storyHtml(ch)}`;
+  }
+
+  function kanjiShow(back) {
+    const item = sess.queue[sess.idx];
+    const card = store.byId(item.id);
+    $('#kface').innerHTML = kanjiFaceHtml(item, card, back);
+    if (!back) return;
+    if (sess.kphase === 3) kanji.showFinal($('#kface'), card.recto);
+    else if (sess.kphase !== 4) kanji.play($('#kface'), card.recto);
+  }
+
+  function kanjiTile(i) {
+    const ex = sess && sess.ex;
+    if (!ex || ex.done || ex.locked || sess.busy) return;
+    const t = ex.tiles[i];
+    const slot = ex.sel.indexOf(null);
+    if (!t || t.used || slot < 0) return;
+    ex.sel[slot] = i;
+    t.used = true;
+    if (ex.sel.includes(null)) return kanjiShow(false);
+    if (kanji.checkExercise(ex)) {
+      ex.done = true;
+      sess.flipped = true;
+      grade('ok'); // réussi : la carte reste affichée, avec son tracé, jusqu'à « Continuer » (voir grade)
+    } else {
+      ex.locked = true;
+      ex.shake = true;
+      kanjiShow(false);
+      audio.play('skip');
+      setTimeout(() => {
+        if (!sess || sess.ex !== ex) return;
+        ex.sel = ex.sel.map(() => null);
+        ex.tiles.forEach((x) => { x.used = false; });
+        ex.state = null;
+        ex.shake = false;
+        ex.locked = false;
+        kanjiShow(false);
+      }, 750);
+    }
+  }
+
+  function kanjiUntile(k) {
+    const ex = sess && sess.ex;
+    if (!ex || ex.done || ex.locked || sess.busy || ex.sel[k] === null) return;
+    ex.tiles[ex.sel[k]].used = false;
+    ex.sel[k] = null;
+    ex.state = null;
+    kanjiShow(false);
+  }
+
+  // Assemblage réussi : la carte révèle le tracé complet et attend « Continuer »
+  function kanjiAssembled() {
+    sess.busy = false;
+    kanjiShow(true);
+    renderControls();
+  }
+
+  function kanjiNext() {
+    if (!sess || !sess.hold) return;
+    sess.hold = false;
+    sess.idx++;
+    renderSession();
   }
 
   function updatePrioBtn(card) {
@@ -823,6 +911,14 @@
 
   function flip() {
     if (!sess || sess.flipped || sess.busy) return;
+    if (sess.track === 'kanji') {
+      if (sess.kphase === 1) return;
+      sess.flipped = true;
+      kanjiShow(true);
+      renderControls();
+      audio.play('flip');
+      return;
+    }
     sess.flipped = true;
     $('#fcard').classList.add('flipped');
     $('#fcard').setAttribute('aria-label', 'Carte retournée');
@@ -857,11 +953,10 @@
     }, ADVANCE_DELAY);
   }
 
-  // kind : 'ok' | 'ko' | 'skip' | 'ok-kanji' (réussi, mais le kanji est à retravailler)
+  // kind : 'ok' | 'ko' | 'skip'
   function grade(kind) {
-    if (!sess || sess.busy) return;
+    if (!sess || sess.busy || sess.hold) return;
     if (kind !== 'skip' && !sess.flipped) return;
-    if (kind === 'ok-kanji' && !canNoKanji()) return;
     sess.busy = true;
 
     const s = store.state;
@@ -876,7 +971,7 @@
     if (kind === 'skip') {
       sess.queue.push({ id: item.id, practice: item.practice });
     } else {
-      const ok = kind === 'ok' || kind === 'ok-kanji';
+      const ok = kind === 'ok';
       flash = ok ? 'flash-ok' : 'flash-ko';
       sound = ok ? 'ok' : 'ko';
 
@@ -894,7 +989,8 @@
         if (sess.combo >= 10) FJ.ach.check(['cb10', 'cb20', 'cb30'], { combo: sess.combo });
         FJ.ach.tick(); // succès liés à l'heure de la révision
 
-        const r = srs.review(store.ensureProgress(card, sess.track), ok, now);
+        const isK = sess.track === 'kanji';
+        const r = isK ? srs.reviewK(card, ok, now, kanji.canAssemble(card.recto)) : srs.review(card, ok, now);
         const xp = srs.xpFor(r, ok, sess.combo);
         s.stats.reviews++;
         store.today().reviews++;
@@ -902,11 +998,8 @@
         ok ? sess.ok++ : sess.ko++;
         sess.done.add(item.id);
         if (!ok) sess.queue.push({ id: item.id, practice: true });
-        if (sess.track === 'kanji') delete card.kprio; // la priorité Kanji ne dure que jusqu'à cette révision
-        if (kind === 'ok-kanji') { flagKanjiPriority(card, now); FJ.ach.unlockId('miss'); }
 
-        if (kind === 'ok-kanji') pop(`+${xp} XP`, `Revient ${srs.fmtDue(r.due, now)} · kanji en priorité`);
-        else if (ok) pop(`+${xp} XP`, r.validated ? 'Carte validée !' : `Revient ${srs.fmtDue(r.due, now)}`);
+        if (ok) pop(`+${xp} XP`, r.validated ? (isK ? 'Kanji validé !' : 'Carte validée !') : `Revient ${srs.fmtDue(r.due, now)}`);
         else pop('À revoir', `Revient ${srs.fmtDue(r.due, now)}`, 'miss');
         if (r.validated) sound = 'validated';
       }
@@ -916,7 +1009,10 @@
     audio.play(sound);
     if (flash) $('#fcard').classList.add(flash);
     updateCombo(false);
-    advance();
+    if (sess.track === 'kanji' && sess.kphase === 1 && kind === 'ok') {
+      sess.hold = true; // assemblage réussi : on garde la carte à l'écran jusqu'à « Continuer »
+      kanjiAssembled();
+    } else advance();
   }
 
   // Ajoute de l'XP partout où elle est affichée (total, jour, session) et annonce les niveaux / rangs gagnés.
@@ -967,7 +1063,7 @@
     const gain = card.masterXp ? 0 : MASTER_XP;
     return askConfirm({
       title: 'Marquer comme masterisé ?',
-      text: `« ${title} » ne sera plus jamais proposé en révision (ni en Kanji Only)` +
+      text: `« ${title} » ne sera plus jamais proposé en révision` +
         (gain ? ` et vous gagnez ${gain} XP.` : '. (Vous avez déjà reçu l\'XP de ce mot.)') +
         ' Vous pourrez le remettre en révision depuis Mes mots.',
       ok: gain ? `Oui, +${gain} XP` : 'Oui, masteriser',
@@ -1008,7 +1104,7 @@
   function quitSession() {
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     // Le temps de la carte en cours compte : il n'y a de "temps passé" que pendant une session.
-    if (sess && view === 'session' && !sess.busy) { addTime(Date.now() - sess.cardStart); persist(); }
+    if (sess && view === 'session' && !sess.busy && !sess.hold) { addTime(Date.now() - sess.cardStart); persist(); }
     if (sess && sess.done.size) return renderSummary();
     sess = null;
     renderHome();
@@ -1097,13 +1193,9 @@
 
   // ---------- Ajouter une carte à la main ----------
   let addedThisSession = []; // {recto, verso} les plus récentes en premier, pour la relecture rapide
-  let addKanjiMode = 'auto'; // 'auto' | 'force' | 'off' — voir card.kanjiForce dans js/kanji.js
-
-  const KANJI_MODES = [['auto', 'Auto'], ['force', 'Kanji'], ['off', 'Classique']];
 
   function renderAddCard() {
     setView('add');
-    addKanjiMode = 'auto';
     $('#app').innerHTML = `
       <section class="panel">
         <div class="words-head">
@@ -1120,17 +1212,11 @@
           <input id="addEmoji" type="text" autocomplete="off" placeholder="🍚" maxlength="8" class="add-emoji">
           <label for="addCat">Catégorie (leçon, thème…)</label>
           <div id="addCatWrap">${catPickerHtml('addCat', store.state.settings.addCat || '')}</div>
-          <label>Kanji Only</label>
-          <div class="segment" role="group" aria-label="Présence dans Kanji Only">
-            ${KANJI_MODES.map(([k, l]) => `<button type="button" data-action="add-kanji-mode" data-val="${k}" aria-pressed="${addKanjiMode === k}">${l}</button>`).join('')}
-          </div>
-          <p class="muted small" id="addKanjiHint"></p>
           <button class="btn primary big" type="submit">Ajouter la carte</button>
         </form>
       </section>
       <section class="panel" id="addRecent"></section>`;
     renderAddRecent();
-    updateAddPreview();
     $('#addRecto').focus();
   }
 
@@ -1152,27 +1238,6 @@
     return { cat: name, isNew: !store.categoryList().some((e) => e.key === name) };
   }
 
-  const ADD_KANJI_HINTS = {
-    auto: "Elle rejoint Kanji Only toute seule si elle contient un kanji reconnu comme un mot.",
-    force: "Elle sera toujours proposée dans Kanji Only, même si sa forme ressemble à une phrase.",
-    off: "Elle n'apparaîtra jamais dans Kanji Only, même si elle contient un kanji.",
-  };
-
-  // Aperçu en direct de ce que donnerait la carte dans Kanji Only, pour que le choix Auto/Kanji/Classique soit concret.
-  function updateAddPreview() {
-    const box = $('#addKanjiHint');
-    if (!box) return;
-    const recto = $('#addRecto').value.trim();
-    const verso = $('#addVerso').value.trim();
-    let extra = '';
-    if (recto && verso) {
-      const fake = { id: '_preview', recto: FJ.csv.clean(recto), verso: FJ.csv.clean(verso), kanjiForce: addKanjiMode === 'off' ? false : addKanjiMode === 'force' ? true : undefined };
-      const v = kanji.view(fake);
-      extra = v ? ` Aperçu : ${v.front} → ${v.back.split('\n').join(' / ')}` : addKanjiMode === 'off' ? '' : ' Aucun kanji détecté dans cette carte pour le moment.';
-    }
-    box.textContent = ADD_KANJI_HINTS[addKanjiMode] + extra;
-  }
-
   function renderAddRecent() {
     const box = $('#addRecent');
     if (!box) return;
@@ -1183,14 +1248,6 @@
         <div class="w-b" lang="${lang(c.verso)}">${esc(c.verso)}</div>
       </div></div></div>`
     ).join('');
-  }
-
-  // Remise à zéro du sélecteur Kanji Only : appelée après tout essai d'ajout (réussi ou non), pour qu'un réglage
-  // "Kanji" ou "Classique" ne reste jamais collé sur la carte suivante par erreur.
-  function resetAddKanjiMode() {
-    addKanjiMode = 'auto';
-    document.querySelectorAll('[data-action="add-kanji-mode"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.val === 'auto')));
-    updateAddPreview();
   }
 
   function submitAddCard(e) {
@@ -1204,10 +1261,8 @@
     const card = { id: FJ.csv.cardId(recto, verso), recto, verso };
     if (emoji) card.emoji = emoji;
     if (pick.cat) card.cat = pick.cat;
-    if (addKanjiMode === 'force') card.kanjiForce = true;
-    else if (addKanjiMode === 'off') card.kanjiForce = false;
     const { added, duplicates } = store.addCards([card]);
-    if (!added) { toast(duplicates ? 'Cette carte existe déjà.' : 'Carte non ajoutée.'); resetAddKanjiMode(); return; }
+    if (!added) { toast(duplicates ? 'Cette carte existe déjà.' : 'Carte non ajoutée.'); return; }
     // La catégorie reste sélectionnée pour enchaîner plusieurs cartes d'une même leçon. Une catégorie qu'on vient de
     // créer rejoint la sélection en cours (sinon la carte n'apparaîtrait jamais dans les révisions).
     const s = store.state.settings;
@@ -1222,7 +1277,6 @@
     $('#addRecto').value = '';
     $('#addVerso').value = '';
     $('#addEmoji').value = '';
-    resetAddKanjiMode();
     $('#addRecto').focus();
   }
 
@@ -1493,7 +1547,7 @@
   // ---------- Modifier une carte ----------
   // La carte garde son identifiant : modifier le texte ne perd pas la progression, et réimporter le CSV d'origine
   // ne recrée ni l'ancienne ni la nouvelle version (voir la détection de doublons dans store.addCards).
-  let edit = null; // { id, kanjiMode, stage0, kstage0 }
+  let edit = null; // { id, stage0 }
 
   function stageOptions(current, withMastered) {
     const opts = [['0', 'Nouvelle']];
@@ -1509,13 +1563,7 @@
     const card = store.byId(id);
     if (!card) return renderWords();
     setView('edit');
-    const kview = card.state !== 'mastered' && kanji.view(card) ? true : card.kanjiForce === true;
-    edit = {
-      id,
-      kanjiMode: card.kanjiForce === true ? 'force' : card.kanjiForce === false ? 'off' : 'auto',
-      stage0: masteryOf(card),
-      kstage0: String((card.k && card.k.stage) || 0),
-    };
+    edit = { id, stage0: masteryOf(card) };
     $('#app').innerHTML = `
       <section class="panel">
         <div class="words-head">
@@ -1531,15 +1579,8 @@
           <input id="edEmoji" type="text" autocomplete="off" maxlength="8" class="add-emoji" value="${esc(card.emoji || '')}">
           <label for="edCat">Catégorie</label>
           <div>${catPickerHtml('edCat', card.cat || '')}</div>
-          <label>Kanji Only</label>
-          <div class="segment" role="group" aria-label="Présence dans Kanji Only">
-            ${KANJI_MODES.map(([k, l]) => `<button type="button" data-action="edit-kanji-mode" data-val="${k}" aria-pressed="${edit.kanjiMode === k}">${l}</button>`).join('')}
-          </div>
-          <p class="muted small" id="edKanjiHint">${ADD_KANJI_HINTS[edit.kanjiMode]}</p>
-          <label for="edStage">Maîtrise (révision classique)</label>
+          <label for="edStage">Maîtrise</label>
           <select id="edStage">${stageOptions(edit.stage0, true)}</select>
-          ${kview ? `<label for="edKStage">Maîtrise (Kanji Only)</label>
-          <select id="edKStage">${stageOptions(edit.kstage0, false)}</select>` : ''}
           <p class="muted small">Corriger une maîtrise ne rend et ne retire aucun XP. Une carte remise à une étape en cours revient en révision tout de suite.</p>
           <button class="btn primary big" type="submit">Enregistrer</button>
         </form>
@@ -1547,13 +1588,12 @@
     $('#edRecto').focus();
   }
 
-  // Change l'étape d'une carte (piste classique ou Kanji) : correction d'un accident, sans XP.
-  function applyMastery(card, value, track) {
+  // Change l'étape d'une carte : correction d'un accident, sans XP.
+  function applyMastery(card, value) {
     if (value === 'mastered') { card.state = 'mastered'; card.masterXp = true; return; }
-    if (track === 'main' && card.state === 'mastered') delete card.state; // on quitte l'état masterisé
-    const p = store.ensureProgress(card, track);
-    p.stage = Number(value);
-    p.due = p.stage >= 1 && p.stage < srs.VALIDATED ? Date.now() : 0;
+    if (card.state === 'mastered') delete card.state; // on quitte l'état masterisé
+    card.stage = Number(value);
+    card.due = card.stage >= 1 && card.stage < srs.VALIDATED ? Date.now() : 0;
   }
 
   function submitEditCard(e) {
@@ -1573,14 +1613,9 @@
     if (emoji) card.emoji = emoji; else delete card.emoji;
     if (pick.cat) card.cat = pick.cat; else delete card.cat;
     if (pick.isNew) store.addCatToPools(pick.cat);
-    if (edit.kanjiMode === 'force') card.kanjiForce = true;
-    else if (edit.kanjiMode === 'off') card.kanjiForce = false;
-    else delete card.kanjiForce;
 
     const stage = $('#edStage').value;
-    if (stage !== edit.stage0) applyMastery(card, stage, 'main');
-    const kstage = $('#edKStage');
-    if (kstage && kstage.value !== edit.kstage0) applyMastery(card, kstage.value, 'kanji');
+    if (stage !== edit.stage0) applyMastery(card, stage);
 
     persist();
     toast('Carte modifiée ✓');
@@ -1600,12 +1635,13 @@
     if (wordsCat !== null && (c.cat || '') !== wordsCat) return false;
     if (['removed', 'aside', 'mastered'].includes(wordsFilter)) return c.state === wordsFilter;
     if (c.state === 'removed') return false;
+    if (wordsFilter === 'kanji') return !!c.kj;
+    if (c.kj) return false; // les kanji ont leur propre filtre : ils ne se mélangent pas aux cartes
     switch (wordsFilter) {
       case 'fresh': return !c.state && c.stage === 0;
       case 'learning': return !c.state && c.stage >= 1 && c.stage < srs.VALIDATED;
       case 'validated': return !c.state && c.stage >= srs.VALIDATED;
       case 'prio': return !!c.prio;
-      case 'kanji': return !!kanji.view(c);
       default: return true;
     }
   }
@@ -1645,9 +1681,10 @@
     const first = (t) => t.split('\n')[0];
 
     const row = (c) => {
+      const vmax = srs.validatedFor(c.kj ? 'kanji' : 'main');
       let pill = '<span class="pill">Nouveau</span>';
-      if (c.stage >= srs.VALIDATED) pill = '<span class="pill done">Validé</span>';
-      else if (c.stage >= 1) pill = `<span class="pill learning">Étape ${c.stage}/${srs.VALIDATED} · ${srs.fmtDue(c.due, now)}</span>`;
+      if (c.stage >= vmax) pill = '<span class="pill done">Validé</span>';
+      else if (c.stage >= 1) pill = `<span class="pill learning">Étape ${c.stage}/${vmax} · ${srs.fmtDue(c.due, now)}</span>`;
       if (c.state === 'aside') pill = '<span class="pill">De côté</span>';
       if (c.state === 'removed') pill = '<span class="pill">Éliminé</span>';
       if (c.state === 'mastered') pill = '<span class="pill done">✓ Masterisé</span>';
@@ -1655,13 +1692,16 @@
       const btn = (act, label, cls = '') => `<button class="btn ${cls}" data-action="${act}" data-id="${c.id}">${label}</button>`;
       let buttons;
       if (c.state === 'removed') buttons = btn('w-restore', '↩ Restaurer');
+      else if (c.kj) { // un kanji ne se modifie pas et ne s'élimine pas : on le maîtrise ou on le met de côté
+        buttons = c.state === 'mastered'
+          ? btn('w-unmaster', '↩ Remettre en révision')
+          : btn('w-master', '✓ Masterisé') + btn('w-aside', c.state === 'aside' ? '↩ Remettre dans le paquet' : '⏸ Mettre de côté');
+      }
       else if (c.state === 'mastered') buttons = btn('w-edit', '✎ Modifier') + btn('w-unmaster', '↩ Remettre en révision') + btn('w-remove', '✕ Éliminer', 'danger');
       else {
-        const kanjiLabel = c.kanjiForce === true ? '漢 Kanji Only : forcé' : c.kanjiForce === false ? '漢 Kanji Only : exclu' : '漢 Kanji Only : auto';
         buttons = btn('w-edit', '✎ Modifier') +
           btn('w-prio', c.prio ? '★ Retirer la priorité' : '☆ Priorité') +
           btn('w-master', '✓ Masterisé') +
-          btn('w-kanji', kanjiLabel) +
           btn('w-aside', c.state === 'aside' ? '↩ Remettre dans le paquet' : '⏸ Mettre de côté') +
           btn('w-remove', '✕ Éliminer', 'danger');
       }
@@ -1670,7 +1710,7 @@
         <div class="word-main" data-action="w-toggle" data-id="${c.id}" role="button" tabindex="0">
           <div class="w-text">
             <div class="w-a" lang="${lang(first(c.recto))}">${c.prio ? '<span class="star">★</span> ' : ''}${c.emoji ? esc(c.emoji) + ' ' : ''}${esc(first(c.recto))}</div>
-            <div class="w-b" lang="${lang(first(c.verso))}">${esc(first(c.verso))}${c.cat ? ` <span class="w-cat">· ${esc(c.cat)}</span>` : ''}${c.kprio ? ' <span class="w-cat">· 漢 en priorité</span>' : ''}</div>
+            <div class="w-b" lang="${lang(first(c.verso))}">${esc(first(c.verso))}${c.cat ? ` <span class="w-cat">· ${esc(c.cat)}</span>` : ''}</div>
           </div>${pill}
         </div>${actions}</div>`;
     };
@@ -1921,6 +1961,18 @@
     FJ.ach.unlockId('export');
   }
 
+  // L'état gardé juste avant l'arrivée des kanji : même format qu'une sauvegarde, donc restaurable avec « Restaurer une sauvegarde »
+  function exportBackup() {
+    const b = store.kanjiBackup();
+    if (!b) return;
+    const blob = new Blob([JSON.stringify(JSON.parse(b.text).state, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `flash-jap-avant-kanji-${new Date(b.at).toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   async function importJson(file) {
     const online = FJ.syncUi.phase === 'signedin';
     if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde' + (online ? ' (en ligne et sur vos autres appareils aussi)' : '') + ' ?')) return;
@@ -1944,8 +1996,14 @@
     'opt-new'(el) { store.setNewPerSession(optTrack, Number(el.dataset.val)); persist(); renderOptions(optTrack); },
     flip,
     ok: () => grade('ok'),
-    'ok-kanji': () => grade('ok-kanji'),
     ko: () => grade('ko'),
+    'k-tile': (el) => kanjiTile(Number(el.dataset.i)),
+    'k-slot': (el) => kanjiUntile(Number(el.dataset.i)),
+    'k-next': kanjiNext,
+    'k-replay'() {
+      const item = sess && sess.queue[sess.idx];
+      if (item) kanji.play($('#kface'), store.byId(item.id).recto);
+    },
     skip: () => grade('skip'),
     speak: (el) => speakJapanese(el.dataset.text),
     aside: setAside,
@@ -1969,10 +2027,6 @@
       renderWordsList();
     },
     'w-unmaster': (el) => wordAction(el.dataset.id, (c) => { c.state = undefined; }, 'Mot remis en révision'),
-    'w-kanji': (el) => wordAction(el.dataset.id, (c) => {
-      // Cycle : auto -> forcé dans Kanji Only -> exclu de Kanji Only -> auto
-      c.kanjiForce = c.kanjiForce === undefined ? true : c.kanjiForce === true ? false : undefined;
-    }, 'Réglage Kanji Only mis à jour'),
     'w-remove': (el) => wordAction(el.dataset.id, (c) => { c.state = 'removed'; }, 'Carte éliminée · récupérable dans « Éliminés »'),
     'w-restore': (el) => wordAction(el.dataset.id, (c) => { c.state = undefined; }, 'Carte restaurée'),
     'chart-metric'(el) { store.state.settings.chartMetric = el.dataset.val; persist(); refreshChart(); },
@@ -1989,11 +2043,6 @@
     'wiz-import': wizImport,
     'w-edit': (el) => renderEditCard(el.dataset.id),
     'edit-cancel'() { expandedId = edit ? edit.id : expandedId; edit = null; renderWords(); },
-    'edit-kanji-mode'(el) {
-      edit.kanjiMode = el.dataset.val;
-      document.querySelectorAll('[data-action="edit-kanji-mode"]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-      $('#edKanjiHint').textContent = ADD_KANJI_HINTS[edit.kanjiMode];
-    },
     'cat-all'() { setPool(null); },
     'cat-toggle'(el) {
       const key = el.dataset.key;
@@ -2001,15 +2050,10 @@
       setPool(!pool ? [key] : pool.includes(key) ? pool.filter((k) => k !== key) : [...pool, key]);
     },
     'starter-vocab': () => importStarter('Vocabulaire de base', 'starter/vocab-genki.csv'),
-    'starter-kanji': () => importStarter('Kanji de base', 'starter/kanji-genki.csv'),
-    'add-kanji-mode'(el) {
-      addKanjiMode = el.dataset.val;
-      document.querySelectorAll('[data-action="add-kanji-mode"]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-      updateAddPreview();
-    },
     'import-csv': () => $('#csvFile').click(),
     'import-json': () => $('#jsonFile').click(),
     'export-json': exportJson,
+    'export-backup': exportBackup,
     'sync-signin': () => FJ.sync && FJ.sync.signIn(),
     'fb-mood'(el) {
       fbDraft.mood = fbDraft.mood === el.dataset.val ? null : el.dataset.val;
@@ -2089,9 +2133,7 @@
   });
 
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'addRecto' || e.target.id === 'addVerso') {
-      updateAddPreview();
-    } else if (e.target.id === 'fbText') {
+    if (e.target.id === 'fbText') {
       fbDraft.text = e.target.value;
       const c = $('#fbCount');
       if (c) c.textContent = `${e.target.value.length} / ${FB_MAX}`;
@@ -2131,12 +2173,16 @@
     if (view !== 'session' || !sess) return;
     if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return; // laisse le bouton focalisé réagir
     const k = e.key;
+    if (sess.hold) { // assemblage réussi : la carte attend « Continuer »
+      if (k === ' ' || k === 'Enter' || k === 'ArrowRight') { e.preventDefault(); kanjiNext(); }
+      else if (k === 'Escape') quitSession();
+      return;
+    }
     if (!sess.flipped) {
       if (k === ' ' || k === 'Enter') { e.preventDefault(); flip(); }
       else if (k === 'ArrowDown' || k === '2') { e.preventDefault(); grade('skip'); }
     } else if (k === 'ArrowLeft' || k === '1') grade('ko');
     else if (k === 'ArrowRight' || k === '3') grade('ok');
-    else if (k === 'k' || k === 'K') grade('ok-kanji'); // "je savais, mais pas le kanji" (si proposé)
     else if (k === 'ArrowDown' || k === '2') { e.preventDefault(); grade('skip'); }
     if (k === 'Escape') quitSession();
   });
@@ -2579,6 +2625,7 @@
 
   // ---------- Démarrage ----------
   store.load();
+  store.migrateKanji(); // paquet Kanji : mise en place et reprise des anciennes données (sans effet une fois fait)
   applySound();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* facultatif */ }
   updateHeader();

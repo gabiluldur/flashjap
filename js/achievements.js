@@ -100,7 +100,7 @@
     k25: '25 kanji connus', k100: '100 kanji connus', k145: '145 kanji connus',
     miss: '« Je savais, mais pas le kanji »',
   };
-  const LEGACY = ['cit5', 'cit50']; // Halloween : conservés, mais ne se débloquent plus
+  const LEGACY = ['cit5', 'cit50', 'miss']; // Halloween, et « Presque ! » (le bouton n'existe plus) : conservés, mais ne se débloquent plus
   const BY_ID = new Map(A.map((a) => [a[0], { id: a[0], icon: a[1], name: a[2], text: a[3], how: HOW[a[0]] || '', test: a[4] }]));
   const dayNum = (key) => { const [y, m, d] = key.split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, d) / 86400000); };
 

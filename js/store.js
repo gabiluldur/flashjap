@@ -126,7 +126,6 @@
       if (c.vimg) card.vimg = c.vimg;
       if (c.emoji) card.emoji = c.emoji;
       if (c.cat) card.cat = c.cat;
-      if (c.kanjiForce !== undefined) card.kanjiForce = c.kanjiForce; // réglage manuel Kanji Only (true/false)
       store.state.cards.push(card);
       store.map.set(card.id, card);
       byContent.set(card.recto + '\u0001' + card.verso, card);
@@ -149,13 +148,13 @@
 
   // ---------- Catégories (une par carte, c.cat ; absente = "Sans catégorie", clé '') ----------
   // Liste triée (ordre naturel : "Genki L2" avant "Genki L10"), avec quelques compteurs pour l'affichage.
-  // `track` : les compteurs sont ceux de la piste demandée ('main' = cartes, 'kanji' = Kanji Only, qui ne liste que les
-  // cartes ayant une version kanji). Sans ça, une leçon "0 à réviser" en Cartes pouvait pourtant avoir des kanji à revoir.
+  // `track` : les compteurs sont ceux de la piste demandée ('main' = cartes, 'kanji' = le paquet Kanji, c.kj). Les deux
+  // paquets ne se mélangent jamais : une leçon "0 à réviser" en Cartes peut avoir des kanji à revoir, et inversement.
   store.categoryList = function (now = Date.now(), track = 'main') {
     const m = new Map();
     for (const c of store.state.cards) {
       if (c.state === 'removed') continue;
-      if (track === 'kanji' && !FJ.kanji.view(c)) continue;
+      if (!!c.kj !== (track === 'kanji')) continue;
       const key = c.cat || '';
       let e = m.get(key);
       if (!e) m.set(key, (e = { key, total: 0, due: 0, fresh: 0 }));
@@ -163,7 +162,7 @@
       const p = store.progress(c, track);
       e.total++;
       if (p.stage === 0) e.fresh++;
-      else if (p.stage < FJ.srs.VALIDATED && p.due <= now) e.due++;
+      else if (p.stage < FJ.srs.validatedFor(track) && p.due <= now) e.due++;
     }
     return [...m.values()].sort((a, b) => (a.key === '' ? 1 : b.key === '' ? -1 : a.key.localeCompare(b.key, 'fr', { numeric: true })));
   };
@@ -207,10 +206,10 @@
     return !pool || pool.includes(c.cat || '');
   };
 
-  // Deux pistes de progression indépendantes : "main" (la carte elle-même) et "kanji" (c.k, créée à la demande).
-  const EMPTY = Object.freeze({ stage: 0, due: 0, ok: 0, ko: 0, last: 0 });
-  store.progress = (c, track) => (track === 'kanji' ? c.k || EMPTY : c);
-  store.ensureProgress = (c, track) => (track === 'kanji' ? (c.k = c.k || { stage: 0, due: 0, ok: 0, ko: 0, last: 0 }) : c);
+  // Deux paquets indépendants (cartes classiques / kanji, c.kj) : la progression est sur la carte elle-même. Le paramètre
+  // `track` est gardé pour que les appelants disent clairement de quel paquet ils parlent.
+  store.progress = (c) => c;
+  store.ensureProgress = (c) => c;
 
   // Une carte "de côté" ou "éliminée" (c.state) sort de toutes les sessions et de tous les compteurs.
   store.isActive = (c) => !c.state;
@@ -220,9 +219,9 @@
   store.counts = function (now, track = 'main', poolOnly = false) {
     const out = { total: 0, fresh: 0, learning: 0, validated: 0, due: 0, known: 0, nextDue: 0, aside: 0, removed: 0, mastered: 0, priority: 0 };
     for (const c of store.state.cards) {
+      if (!!c.kj !== (track === 'kanji')) continue;
       if (c.state === 'aside') { out.aside++; continue; }
       if (c.state === 'removed') { out.removed++; continue; }
-      if (track === 'kanji' && !FJ.kanji.view(c)) continue;
       if (poolOnly && !store.inPool(c, track)) continue;
       if (c.state === 'mastered') { // masterisé : compte comme validé et connu, ne revient plus en révision
         out.total++;
@@ -235,7 +234,7 @@
       out.total++;
       if (c.prio) out.priority++;
       if (p.stage === 0) out.fresh++;
-      else if (p.stage >= FJ.srs.VALIDATED) out.validated++;
+      else if (p.stage >= FJ.srs.validatedFor(track)) out.validated++;
       else {
         out.learning++;
         if (p.due <= now) out.due++;
@@ -256,6 +255,73 @@
     return reviews;
   };
 
+  // ---------- Paquet Kanji : mise en place et reprise des anciennes données ----------
+  // Appelée à chaque chargement (et après chaque réception de la synchro) ; sans effet une fois le travail fait.
+  //  1. Les anciennes cartes Kanji (dérivées des mots : c.k, c.kprio, c.kanjiForce) disparaissent. L'XP, elle, reste.
+  //  2. Les kanji du pack de base qui traînaient dans les Cartes (un caractère, 🈶, leçon Genki) deviennent des cartes
+  //     Kanji, remises au départ (tout le monde repart en phase 1). Les caractères ajoutés à la main restent des cartes.
+  //  3. Les cartes Kanji manquantes sont créées ; leur sens et leur leçon suivent la liste officielle.
+  // Avant tout changement destructeur, l'état d'avant est gardé une fois pour toutes (voir kanjiBackup).
+  const BACKUP = 'flashjap.v1.backup-pre-kanji';
+  store.kanjiBackup = function () {
+    try {
+      const raw = localStorage.getItem(BACKUP);
+      return raw ? { at: JSON.parse(raw).savedAt, text: raw } : null;
+    } catch (e) { return null; }
+  };
+
+  store.migrateKanji = function () {
+    const K = FJ.kanji;
+    if (!K || !K.items.length) return false;
+    const cards = store.state.cards;
+    const kjByChar = new Map();
+    const single = new Map(); // caractère -> carte classique à un seul caractère
+    const legacy = [];
+    for (const c of cards) {
+      if (c.kj) { kjByChar.set(c.recto, c); continue; }
+      if ('k' in c || 'kprio' in c || 'kanjiForce' in c) legacy.push(c);
+      if ([...c.recto].length === 1 && !single.has(c.recto)) single.set(c.recto, c);
+    }
+    const toConvert = [];
+    for (const it of K.items) {
+      if (kjByChar.has(it.c)) continue;
+      const old = single.get(it.c);
+      if (old && old.emoji === '🈶' && /^Genki L\d+$/.test(old.cat || '')) toConvert.push([old, it]);
+    }
+    const converted = new Set(toConvert.map(([, it]) => it));
+    const missing = K.items.filter((it) => !kjByChar.has(it.c) && !converted.has(it));
+
+    if ((legacy.length || toConvert.length) && !localStorage.getItem(BACKUP)) {
+      try { localStorage.setItem(BACKUP, JSON.stringify({ savedAt: Date.now(), state: store.state })); } catch (e) { /* trop gros : on continue */ }
+    }
+
+    const now = Date.now();
+    let changed = false;
+    for (const c of legacy) { delete c.k; delete c.kprio; delete c.kanjiForce; changed = true; }
+    for (const [old, it] of toConvert) {
+      Object.assign(old, { recto: it.c, verso: it.m, cat: it.g, kj: 1, stage: 0, due: 0, ok: 0, ko: 0, last: 0 });
+      for (const f of ['state', 'prio', 'emoji', 'rimg', 'vimg', 'kanjiForce', 'k', 'kprio']) delete old[f];
+      kjByChar.set(it.c, old);
+      changed = true;
+    }
+    for (const it of missing) {
+      const c = { id: 'kj-' + it.c, recto: it.c, verso: it.m, stage: 0, due: 0, ok: 0, ko: 0, last: 0, added: now, cat: it.g, kj: 1 };
+      cards.push(c);
+      kjByChar.set(it.c, c);
+      changed = true;
+    }
+    // Sens et leçon : toujours ceux de la liste officielle ; une nouvelle leçon rejoint la sélection de leçons en cours
+    const pool = store.getPool('kanji');
+    for (const it of K.items) {
+      const c = kjByChar.get(it.c);
+      if (c.verso !== it.m) { c.verso = it.m; changed = true; }
+      if (c.cat !== it.g) { c.cat = it.g; changed = true; }
+      if (pool && !pool.includes(it.g)) { pool.push(it.g); changed = true; }
+    }
+    if (changed) { store.index(); store.save(); }
+    return changed;
+  };
+
   store.exportJson = () => JSON.stringify(store.state, null, 1);
 
   store.importJson = function (text) {
@@ -263,12 +329,14 @@
     if (!raw || !Array.isArray(raw.cards)) throw new Error('Fichier de sauvegarde invalide.');
     store.state = merge(raw);
     store.index();
+    store.migrateKanji(); // une sauvegarde d'avant les kanji est remise à jour au passage
     store.save();
   };
 
   store.reset = function () {
     store.state = fresh();
     store.index();
+    store.migrateKanji();
     store.save();
   };
 

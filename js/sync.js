@@ -258,6 +258,23 @@ FJ.sync = {
       return true;
     } catch (e) { return false; }
   },
+  // Copie de sécurité de l'état d'avant les kanji, dans users/{uid}/backups (en morceaux : un document Firestore est limité à 1 Mo).
+  // Une seule fois par compte ; ne touche ni aux cartes ni à la synchro.
+  async saveBackup(text, at) {
+    const user = auth.currentUser;
+    if (!user || !text) return false;
+    const flag = 'flashjap.backupSent.' + user.uid;
+    if (lsGet(flag) === String(at)) return true;
+    try {
+      const SIZE = 200000;
+      const n = Math.ceil(text.length / SIZE);
+      const col = collection(db, 'users', user.uid, 'backups');
+      for (let i = 0; i < n; i++) await setDoc(doc(col, 'pre-kanji-' + i), { at, i, part: text.slice(i * SIZE, (i + 1) * SIZE) });
+      await setDoc(doc(col, 'pre-kanji'), { at, parts: n });
+      lsSet(flag, String(at));
+      return true;
+    } catch (e) { return false; }
+  },
   async deletePack(id) {
     try { await deleteDoc(doc(db, 'packs', id)); return true; } catch (e) { return false; }
   },
